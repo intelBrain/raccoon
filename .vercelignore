@@ -1,0 +1,6 @@
+.env
+.env.*
+!.env.example
+prisma/prisma/dev.db
+private_uploads/
+docker-compose.production.yml

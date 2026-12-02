@@ -1,0 +1,3 @@
+ALTER TABLE "Job" ADD COLUMN "source" TEXT NOT NULL DEFAULT 'raccoon';
+ALTER TABLE "Job" ADD COLUMN "sourceUrl" TEXT;
+ALTER TABLE "Payment" ADD COLUMN "reviewStatus" TEXT NOT NULL DEFAULT 'clear';

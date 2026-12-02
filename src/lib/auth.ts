@@ -1,0 +1,228 @@
+import { cookies } from "next/headers";
+import { Prisma } from "@prisma/client";
+import { prisma } from "./db";
+import { hashPassword, otpCode, randomToken, sha256, verifyPassword } from "./crypto";
+import { can, type Permission } from "./rbac";
+import { parseJson } from "./json";
+import { canAccessDepartment, isDepartmentId } from "./department-types";
+import { normalizeEmail } from "./email-policy";
+
+const COOKIE = "nexus_session";
+const SESSION_MS = 1000 * 60 * 60 * 12;
+
+export async function registerUser(input: {
+  email: string;
+  password: string;
+  name: string;
+  role: "seeker" | "employer";
+  phone?: string;
+  companyName?: string;
+}) {
+  if (input.password.length < 12) throw new Error("Password must be at least 12 characters.");
+  const email = normalizeEmail(input.email);
+  if (!email) throw new Error("Enter a valid email address.");
+  const user = await prisma.$transaction(async (transaction) => {
+    const reservedDepartmentEmail = await transaction.departmentLoginIdentity.findUnique({
+      where: { email },
+      select: { accountUserId: true },
+    });
+    if (reservedDepartmentEmail && !reservedDepartmentEmail.accountUserId) {
+      throw new Error("This email is reserved for a department login. Contact the platform administrator.");
+    }
+    const existing = await transaction.user.findUnique({ where: { email } });
+    if (existing) throw new Error("An account with this email already exists.");
+    return transaction.user.create({
+      data: {
+        email,
+        passwordHash: hashPassword(input.password),
+        name: input.name,
+        role: input.role,
+        phone: input.phone,
+        wallet: { create: { balance: 0, currency: "USD" } },
+        seeker:
+          input.role === "seeker"
+            ? { create: { headline: "Open to work", skills: "[]", completeness: 15 } }
+            : undefined,
+        employer:
+          input.role === "employer"
+            ? { create: { companyName: input.companyName || `${input.name}'s company` } }
+            : undefined,
+      },
+    });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  await prisma.analyticsEvent.create({
+    data: { userId: user.id, name: "signup", properties: JSON.stringify({ role: user.role }) },
+  });
+  const { notify } = await import("./notify");
+  await notify(
+    user.id,
+    "Welcome to Raccoon",
+    user.role === "seeker"
+      ? `Hi ${user.name}, your seeker account is ready. Request identity review from Human Resources and complete a paid Direct Connect to earn the green Raccoon Verified checkmark.`
+      : `Hi ${user.name}, your employer account is ready. Human Resources can review your company documents; approved employer accounts show a blue verification checkmark.`,
+    "email",
+  );
+  return user;
+}
+
+export async function loginUser(email: string, password: string, meta?: { ip?: string; userAgent?: string }) {
+  const normalizedEmail = normalizeEmail(email);
+  if (!normalizedEmail) throw new Error("Invalid credentials.");
+  const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
+  if (!user || user.deletedAt || user.status !== "active") throw new Error("Invalid credentials.");
+  if (!verifyPassword(password, user.passwordHash)) throw new Error("Invalid credentials.");
+  if (user.mfaEnabled) {
+    const code = otpCode();
+    await prisma.otpChallenge.create({
+      data: {
+        userId: user.id,
+        channel: "email",
+        codeHash: sha256(code),
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+      },
+    });
+    const { sendUserEmail } = await import("./email");
+    await sendUserEmail({
+      to: user.email,
+      subject: "Your Raccoon sign-in code",
+      text: `Your one-time sign-in code is ${code}. It expires in 10 minutes.`,
+    });
+    return { mfaRequired: true as const, userId: user.id, previewOtp: code };
+  }
+  const session = await createSession(user.id, meta);
+  return { mfaRequired: false as const, session, user };
+}
+
+export async function verifyOtp(userId: string, code: string, meta?: { ip?: string; userAgent?: string }) {
+  const challenge = await prisma.otpChallenge.findFirst({
+    where: { userId, consumed: false, expiresAt: { gt: new Date() } },
+    orderBy: { createdAt: "desc" },
+  });
+  if (!challenge || challenge.codeHash !== sha256(code)) throw new Error("Invalid or expired code.");
+  await prisma.otpChallenge.update({ where: { id: challenge.id }, data: { consumed: true } });
+  const session = await createSession(userId, meta);
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+  return { session, user };
+}
+
+async function createSession(userId: string, meta?: { ip?: string; userAgent?: string }) {
+  const token = randomToken();
+  await prisma.session.create({
+    data: {
+      userId,
+      tokenHash: sha256(token),
+      ip: meta?.ip,
+      userAgent: meta?.userAgent,
+      expiresAt: new Date(Date.now() + SESSION_MS),
+    },
+  });
+  await prisma.user.update({ where: { id: userId }, data: { lastLoginAt: new Date() } });
+  return token;
+}
+
+export async function setSessionCookie(token: string) {
+  const store = await cookies();
+  store.set(COOKIE, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: SESSION_MS / 1000,
+  });
+}
+
+export async function clearSessionCookie() {
+  const store = await cookies();
+  const token = store.get(COOKIE)?.value;
+  if (token) {
+    await prisma.session.deleteMany({ where: { tokenHash: sha256(token) } });
+  }
+  store.delete(COOKIE);
+}
+
+export async function currentUser() {
+  const store = await cookies();
+  const token = store.get(COOKIE)?.value;
+  if (!token) return null;
+  const session = await prisma.session.findUnique({
+    where: { tokenHash: sha256(token) },
+    include: { user: { include: { seeker: true, employer: true, wallet: true } } },
+  });
+  if (!session || session.expiresAt < new Date() || session.user.deletedAt || session.user.status !== "active") return null;
+  return session.user;
+}
+
+export async function requireUser() {
+  const user = await currentUser();
+  if (!user) throw new Error("Unauthorized");
+  return user;
+}
+
+export function isPlatformAdmin(user: { role: string; department?: string | null } | null) {
+  return user?.role === "admin" && !user.department;
+}
+
+export async function requirePermission(permission: Permission) {
+  const user = await requireUser();
+  const attributes = parseJson<Record<string, unknown>>(user.attributes, {});
+  attributes.kycStatus = user.kycStatus;
+  attributes.suspended = user.status !== "active";
+  attributes.department = user.department;
+  if (!can(user.role, permission, attributes)) throw new Error("Forbidden");
+  return user;
+}
+
+export async function requireDepartmentPermission(permission: Permission, department: string) {
+  if (!isDepartmentId(department)) throw new Error("Not found");
+  const user = await requirePermission(permission);
+  if (!canAccessDepartment(user.department, department)) throw new Error("Forbidden");
+  return user;
+}
+
+export async function changeCurrentPassword(currentPassword: string, newPassword: string) {
+  const user = await requireUser();
+  if (newPassword.length < 12 || newPassword.length > 1024) {
+    throw new Error("Password must be between 12 and 1024 characters.");
+  }
+  if (!verifyPassword(currentPassword, user.passwordHash)) {
+    throw new Error("Current password is incorrect.");
+  }
+  const token = (await cookies()).get(COOKIE)?.value;
+  if (!token) throw new Error("Unauthorized");
+  const tokenHash = sha256(token);
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash: hashPassword(newPassword) },
+    }),
+    prisma.session.deleteMany({
+      where: { userId: user.id, tokenHash: { not: tokenHash } },
+    }),
+    prisma.auditLog.create({
+      data: {
+        action: "account.password.changed",
+        entity: "User",
+        entityId: user.id,
+        userId: user.id,
+      },
+    }),
+  ]);
+}
+
+export async function audit(action: string, entity: string, entityId?: string, userId?: string, metadata?: unknown) {
+  await prisma.auditLog.create({
+    data: {
+      action,
+      entity,
+      entityId,
+      userId,
+      metadata: JSON.stringify(metadata ?? {}),
+    },
+  });
+}
+
+export async function track(name: string, userId?: string | null, properties?: unknown) {
+  await prisma.analyticsEvent.create({
+    data: { name, userId: userId ?? undefined, properties: JSON.stringify(properties ?? {}) },
+  });
+}

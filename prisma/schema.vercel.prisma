@@ -1,0 +1,401 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id             String   @id @default(cuid())
+  email          String   @unique
+  phone          String?
+  passwordHash   String
+  role           String
+  department     String?
+  status         String   @default("active")
+  name           String
+  locale         String   @default("en")
+  currency       String   @default("USD")
+  mfaEnabled     Boolean  @default(false)
+  totpSecret     String?
+  emailVerified  Boolean  @default(false)
+  phoneVerified  Boolean  @default(false)
+  kycStatus      String   @default("unverified")
+  attributes     String   @default("{}")
+  lastLoginAt    DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  deletedAt      DateTime?
+
+  sessions       Session[]
+  otps           OtpChallenge[]
+  seeker         SeekerProfile?
+  employer       EmployerProfile?
+  wallet         Wallet?
+  applications   Application[]
+  connectionsFrom Connection[] @relation("SeekerConnections")
+  connectionsTo   Connection[] @relation("EmployerConnections")
+  jobs           Job[]
+  notifications  Notification[]
+  auditLogs      AuditLog[]
+  events         AnalyticsEvent[]
+  savedJobs      SavedJob[]
+  alerts         JobAlert[]
+  reviewsAuthored Review[] @relation("ReviewAuthor")
+  reviewsAbout    Review[] @relation("ReviewSubject")
+  payments       Payment[]
+  subscriptions  Subscription[]
+  employerInvites EmployerInvite[] @relation("EmployerInvitesCreated")
+  departmentLoginEmailsCreated DepartmentLoginIdentity[] @relation("DepartmentLoginEmailCreator")
+  departmentLoginEmail DepartmentLoginIdentity? @relation("DepartmentLoginEmailAccount")
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  ip        String?
+  userAgent String?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model OtpChallenge {
+  id        String   @id @default(cuid())
+  userId    String
+  channel   String
+  codeHash  String
+  expiresAt DateTime
+  consumed  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model SeekerProfile {
+  id                 String  @id @default(cuid())
+  userId             String  @unique
+  headline           String?
+  bio                String?
+  skills             String  @default("[]")
+  experienceJson     String  @default("[]")
+  educationJson      String  @default("[]")
+  portfolioLinks     String  @default("[]")
+  resumeText         String?
+  resumeSummary      String?
+  resumePath         String?
+  resumeFilename     String?
+  resumeMimeType     String?
+  availability       String  @default("immediately")
+  salaryMin          Int?
+  salaryMax          Int?
+  salaryCurrency     String  @default("USD")
+  locations          String  @default("[]")
+  remotePreference   String  @default("hybrid")
+  completeness       Int     @default(0)
+  verifiedAt         DateTime?
+  publicProfile      Boolean @default(true)
+  anonymizedApply    Boolean @default(false)
+  user               User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model EmployerProfile {
+  id              String  @id @default(cuid())
+  userId          String  @unique
+  companyName     String
+  website         String?
+  size            String  @default("1-10")
+  industry        String?
+  brandingColor   String  @default("#0b1220")
+  about           String?
+  teamJson        String  @default("[]")
+  cultureVideoUrl String?
+  country         String  @default("KE")
+  user            User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  documents       KycDocument[]
+}
+
+model KycDocument {
+  id         String   @id @default(cuid())
+  employerId String
+  kind       String
+  filename   String
+  status     String   @default("pending")
+  notes      String?
+  createdAt  DateTime @default(now())
+  employer   EmployerProfile @relation(fields: [employerId], references: [id], onDelete: Cascade)
+}
+
+model Job {
+  id              String   @id @default(cuid())
+  employerId      String
+  title           String
+  slug            String   @unique
+  descriptionMd   String
+  skills          String   @default("[]")
+  location        String
+  remote          String   @default("onsite")
+  jobType         String   @default("full-time")
+  experienceLevel String   @default("mid")
+  salaryMin       Int?
+  salaryMax       Int?
+  currency        String   @default("USD")
+  benefits        String   @default("[]")
+  companySize     String?
+  screeningJson   String   @default("[]")
+  source          String   @default("raccoon")
+  sourceUrl       String?
+  status          String   @default("open")
+  boostedUntil    DateTime?
+  views           Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  deletedAt       DateTime?
+  employer        User     @relation(fields: [employerId], references: [id])
+  applications    Application[]
+  savedBy         SavedJob[]
+  connections     Connection[]
+}
+
+model JobTemplate {
+  id            String @id @default(cuid())
+  employerId    String
+  name          String
+  payloadJson   String
+}
+
+model Application {
+  id            String   @id @default(cuid())
+  jobId         String
+  seekerId      String
+  stage         String   @default("applied")
+  coverLetter   String?
+  answersJson   String   @default("{}")
+  rankScore     Float    @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  job           Job      @relation(fields: [jobId], references: [id])
+  seeker        User     @relation(fields: [seekerId], references: [id])
+  recruitmentTasks RecruitmentTask[]
+
+  @@unique([jobId, seekerId])
+}
+
+model RecruitmentTask {
+  id              String   @id @default(cuid())
+  applicationId   String
+  kind            String
+  title           String
+  instructions    String
+  filePath        String?
+  filename        String?
+  mimeType        String?
+  responseText    String?
+  responsePath    String?
+  responseFilename String?
+  responseMimeType String?
+  status          String   @default("assigned")
+  score           Int?
+  feedback        String?
+  signedAt        DateTime?
+  signedName      String?
+  dueAt           DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  application     Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([applicationId, createdAt])
+}
+
+model Connection {
+  id            String   @id @default(cuid())
+  seekerId      String
+  employerId    String
+  jobId         String?
+  status        String   @default("pending_payment")
+  feeMinor      Int
+  currency      String
+  pricingJson   String
+  paidAt        DateTime?
+  hiredAt       DateTime?
+  createdAt     DateTime @default(now())
+  seeker        User     @relation("SeekerConnections", fields: [seekerId], references: [id])
+  employer      User     @relation("EmployerConnections", fields: [employerId], references: [id])
+  job           Job?     @relation(fields: [jobId], references: [id])
+  payment       Payment?
+}
+
+model Wallet {
+  id        String @id @default(cuid())
+  userId    String @unique
+  balance   Int    @default(0)
+  currency  String @default("USD")
+  user      User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ledger    WalletLedger[]
+}
+
+model WalletLedger {
+  id          String   @id @default(cuid())
+  walletId    String
+  amount      Int
+  kind        String
+  reference   String?
+  createdAt   DateTime @default(now())
+  wallet      Wallet   @relation(fields: [walletId], references: [id], onDelete: Cascade)
+}
+
+model Payment {
+  id              String   @id @default(cuid())
+  userId          String
+  connectionId    String?  @unique
+  provider        String
+  method          String
+  status          String   @default("pending")
+  reviewStatus    String   @default("clear")
+  amountMinor     Int
+  currency        String
+  providerRef     String?
+  idempotencyKey  String   @unique
+  metadataJson    String   @default("{}")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  user            User     @relation(fields: [userId], references: [id])
+  connection      Connection? @relation(fields: [connectionId], references: [id])
+}
+
+model Subscription {
+  id          String   @id @default(cuid())
+  userId      String
+  plan        String
+  interval    String
+  status      String   @default("active")
+  renewsAt    DateTime?
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id])
+}
+
+model SavedJob {
+  id        String   @id @default(cuid())
+  userId    String
+  jobId     String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job       Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  @@unique([userId, jobId])
+}
+
+model JobAlert {
+  id         String @id @default(cuid())
+  userId     String
+  queryJson  String
+  channels   String @default("[\"email\"]")
+  user       User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  channel   String
+  title     String
+  body      String
+  readAt    DateTime?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model DepartmentInboxMessage {
+  id                String    @id @default(cuid())
+  department        String
+  toAddress         String
+  fromAddress       String
+  senderName        String?
+  subject           String
+  text              String
+  providerMessageId String?   @unique
+  receivedAt        DateTime  @default(now())
+  readAt            DateTime?
+
+  @@index([department, receivedAt])
+  @@index([department, readAt])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  action     String
+  entity     String
+  entityId   String?
+  ip         String?
+  metadata   String   @default("{}")
+  createdAt  DateTime @default(now())
+  user       User?    @relation(fields: [userId], references: [id])
+}
+
+model EmployerInvite {
+  id          String   @id @default(cuid())
+  tokenHash   String   @unique
+  email       String
+  name        String
+  companyName String
+  currency    String   @default("USD")
+  createdById String
+  createdAt   DateTime @default(now())
+  expiresAt   DateTime
+  consumedAt  DateTime?
+  createdBy   User     @relation("EmployerInvitesCreated", fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([email, consumedAt, expiresAt])
+}
+
+model DepartmentLoginIdentity {
+  id              String   @id @default(cuid())
+  email           String   @unique
+  name            String
+  department      String
+  createdById     String?
+  accountUserId   String?  @unique
+  createdAt       DateTime @default(now())
+  assignedAt      DateTime?
+  createdBy       User?    @relation("DepartmentLoginEmailCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  accountUser     User?    @relation("DepartmentLoginEmailAccount", fields: [accountUserId], references: [id], onDelete: SetNull)
+
+  @@index([department, accountUserId])
+}
+
+model AnalyticsEvent {
+  id         String   @id @default(cuid())
+  userId     String?
+  name       String
+  properties String   @default("{}")
+  createdAt  DateTime @default(now())
+  user       User?    @relation(fields: [userId], references: [id])
+}
+
+model Review {
+  id         String   @id @default(cuid())
+  authorId   String
+  subjectId  String
+  rating     Int
+  body       String
+  status     String   @default("pending")
+  createdAt  DateTime @default(now())
+  author     User     @relation("ReviewAuthor", fields: [authorId], references: [id])
+  subject    User     @relation("ReviewSubject", fields: [subjectId], references: [id])
+}
+
+model FeatureFlag {
+  id      String  @id @default(cuid())
+  key     String  @unique
+  enabled Boolean @default(false)
+  payload String  @default("{}")
+}
+
+model CoverLetterTemplate {
+  id      String @id @default(cuid())
+  userId  String
+  name    String
+  body    String
+}

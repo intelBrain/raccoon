@@ -1,0 +1,14 @@
+.git
+.next
+.vercel
+node_modules
+coverage
+out
+build
+.env*
+!.env.example
+*.tsbuildinfo
+prisma/*.db
+prisma/*.db-journal
+private_uploads
+services/*/data

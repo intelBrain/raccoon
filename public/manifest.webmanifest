@@ -1,0 +1,17 @@
+{
+  "name": "Raccoon",
+  "short_name": "Raccoon",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#071018",
+  "theme_color": "#030719",
+  "description": "Your surest platform to get a remote job.",
+  "icons": [
+    {
+      "src": "/raccoon-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

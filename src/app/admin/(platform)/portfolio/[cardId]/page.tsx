@@ -58,7 +58,7 @@ export default async function AdminCardPage({
           />
         ) : null}
         {confirm !== "revoke" && confirm !== "restore" ? (
-          <p>{card.verificationRevoked ? <Link href={`${back}?confirm=restore`}>Restore verification</Link> : <Link href={`${back}?confirm=revoke`}>Revoke verification</Link>}</p>
+          <p>{card.verificationRevoked ? <Link className="admin-quiet" href={`${back}?confirm=restore`}>Restore verification</Link> : <Link className="admin-quiet admin-danger" href={`${back}?confirm=revoke`}>Revoke verification</Link>}</p>
         ) : null}
       </section>
       <section className="admin-panel">
@@ -72,7 +72,7 @@ export default async function AdminCardPage({
             <textarea name="outcomeSummary" required maxLength={280} rows={4} defaultValue={card.outcomeSummary} />
           </label>
           <p className="admin-note">This replaces only the outcome summary. Skills, payment, and verification stay as they are.</p>
-          <button type="submit">Save outcome summary</button>
+          <button type="submit" className={confirm === "revoke" || confirm === "restore" ? "admin-quiet-button" : undefined}>Save outcome summary</button>
         </form>
       </section>
     </div>

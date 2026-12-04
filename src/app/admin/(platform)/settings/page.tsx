@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { AdminFlash, ConfirmPost } from "@/components/admin-ui";
+import { AdminFlash, ConfirmPost, StatusPill } from "@/components/admin-ui";
 import { AdminSiteSettings } from "@/components/admin-site-settings";
 import { DirectConnectFeeSettings } from "@/components/direct-connect-fee-settings";
 import { GuideEditor } from "@/components/guide-editor";
@@ -145,19 +145,19 @@ export default async function PlatformSettingsPage({
         </form>
       </section>
       <section className="admin-panel">
-        <h2>Direct Connect fee</h2>
         <DirectConnectFeeSettings initialFeeMinor={directConnectFee} />
       </section>
       <section className="admin-panel">
         <h2>Feature flags</h2>
         <ul className="admin-list">
           {flags.map((flag) => (
-            <li key={flag.id}>
+            <li key={flag.id} className="admin-flag">
               <span>{flag.key}</span>
+              <StatusPill tone={flag.enabled ? "good" : "neutral"}>{flag.enabled ? "On" : "Off"}</StatusPill>
               <form action="/api/admin/flags" method="post">
                 <input type="hidden" name="key" value={flag.key} />
                 <input type="hidden" name="enabled" value={flag.enabled ? "0" : "1"} />
-                <button type="submit">{flag.enabled ? "On · Disable" : "Off · Enable"}</button>
+                <button type="submit" className="admin-quiet-button">{flag.enabled ? "Disable" : "Enable"}</button>
               </form>
             </li>
           ))}

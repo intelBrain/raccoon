@@ -41,17 +41,17 @@ export function AdminPasswordChange() {
   }
 
   return (
-    <section className="surface-card rounded-2xl p-5">
-      <h2 className="font-semibold">Change administrator password</h2>
-      <p className="mt-1 text-sm text-slate-500">Choose a unique password with at least 12 characters. Changing it signs out other active sessions.</p>
-      <form className="mt-5 grid gap-4 sm:max-w-xl" onSubmit={submit}>
+    <section className="admin-panel">
+      <h2>Password</h2>
+      <p className="admin-note">Choose a unique password with at least 12 characters. Changing it signs out other active sessions.</p>
+      <form className="admin-stack" onSubmit={submit}>
         <PasswordField name="currentPassword" label="Current password" autoComplete="current-password" />
         <PasswordField name="newPassword" label="New password" minLength={12} maxLength={1024} autoComplete="new-password" />
         <PasswordField name="confirmation" label="Confirm new password" minLength={12} maxLength={1024} autoComplete="new-password" />
-        <div><button disabled={busy} className="button-primary rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-60">{busy ? "Updating…" : "Update password"}</button></div>
+        <button type="submit" disabled={busy} className="button-primary">{busy ? "Updating…" : "Update password"}</button>
       </form>
-      {message ? <p className="mt-4 text-sm text-emerald-700" role="status">{message}</p> : null}
-      {error ? <p className="mt-4 text-sm text-rose-600" role="alert">{error}</p> : null}
+      {message ? <p className="admin-flash is-good" role="status">{message}</p> : null}
+      {error ? <p className="admin-flash is-issue" role="alert">{error}</p> : null}
     </section>
   );
 }

@@ -83,7 +83,7 @@ export default async function AdminUserPage({
                 submitLabel={suspended ? "Reinstate account" : "Suspend account"}
                 cancelHref={back}
               />
-            ) : <Link href={`${back}?confirm=status`}>{suspended ? "Reinstate" : "Suspend"}</Link>}
+            ) : <Link className={confirm === "delete" ? "admin-quiet" : "admin-primary"} href={`${back}?confirm=status`}>{suspended ? "Reinstate" : "Suspend"}</Link>}
             {confirm === "delete" ? (
               <form action="/api/admin/control" method="post" className="admin-confirm">
                 <input type="hidden" name="action" value="user-delete" />
@@ -97,7 +97,7 @@ export default async function AdminUserPage({
                   <Link href={back}>Cancel</Link>
                 </div>
               </form>
-            ) : <Link href={`${back}?confirm=delete`}>Delete</Link>}
+            ) : <Link className="admin-quiet admin-danger" href={`${back}?confirm=delete`}>Delete</Link>}
           </div>
         )}
         {!user.deletedAt ? (
@@ -110,7 +110,7 @@ export default async function AdminUserPage({
               <textarea name="note" required minLength={3} maxLength={500} rows={3} defaultValue={user.adminVerificationNote ?? ""} />
             </label>
             <p className="admin-note">This saves an audited note on the account. It does not change verification status and does not create an outcome card. Award rules stay: a sample project, a CV, three points, and a paid Direct Connect.</p>
-            <button type="submit">Save note</button>
+            <button type="submit" className="admin-quiet-button">Save note</button>
           </form>
         ) : null}
       </section>
@@ -118,8 +118,8 @@ export default async function AdminUserPage({
         <h2>Projects</h2>
         {posted.length === 0 && accepted.length === 0 ? <AdminEmpty>No projects.</AdminEmpty> : (
           <ul className="admin-list">
-            {posted.map((project) => <li key={project.id}>Posted · <Link href={`/admin/work/projects/${project.id}`}>{project.title}</Link> · {project.status}</li>)}
-            {accepted.map((project) => <li key={project.id}>Accepted · <Link href={`/admin/work/projects/${project.id}`}>{project.title}</Link> · {project.status}</li>)}
+            {posted.map((project) => <li key={project.id}>Posted · <Link href={`/admin/work/projects/${project.id}`}>{project.title}</Link> · <StatusPill tone={project.status === "completed" ? "good" : project.status === "cancelled" ? "issue" : "pending"}>{project.status.replaceAll("_", " ")}</StatusPill></li>)}
+            {accepted.map((project) => <li key={`accepted-${project.id}`}>Accepted · <Link href={`/admin/work/projects/${project.id}`}>{project.title}</Link> · <StatusPill tone={project.status === "completed" ? "good" : project.status === "cancelled" ? "issue" : "pending"}>{project.status.replaceAll("_", " ")}</StatusPill></li>)}
           </ul>
         )}
       </section>
@@ -127,8 +127,8 @@ export default async function AdminUserPage({
         <h2>Payments</h2>
         {payments.length === 0 && escrows.length === 0 ? <AdminEmpty>No payments.</AdminEmpty> : (
           <ul className="admin-list">
-            {payments.map((row) => <li key={row.id}>Payment · {row.status} · {formatProjectMoney(row.amountMinor, row.currency)} · {shortDate(row.createdAt)}</li>)}
-            {escrows.map((row) => <li key={row.id}>Escrow · {row.releaseSource === "administrator" && row.status === "released" ? "Released by an administrator" : row.status} · {formatProjectMoney(row.amountMinor, row.currency)}</li>)}
+            {payments.map((row) => <li key={row.id}>Payment · <StatusPill tone={row.status === "succeeded" ? "good" : row.status === "failed" || row.status === "refunded" ? "issue" : "pending"}>{row.status}</StatusPill> · {formatProjectMoney(row.amountMinor, row.currency)} · {shortDate(row.createdAt)}</li>)}
+            {escrows.map((row) => <li key={row.id}>Escrow · <StatusPill tone={row.status === "released" ? "good" : row.status === "failed" || row.status === "refunded" ? "issue" : "pending"}>{row.releaseSource === "administrator" && row.status === "released" ? "Released by an administrator" : row.status}</StatusPill> · {formatProjectMoney(row.amountMinor, row.currency)}</li>)}
           </ul>
         )}
       </section>

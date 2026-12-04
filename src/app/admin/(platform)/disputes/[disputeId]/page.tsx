@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdminEmpty, AdminFlash, ConfirmPost, StatusPill, shortDate } from "@/components/admin-ui";
-import { formatProjectMoney } from "@/lib/project-loop";
+import { formatProjectMoney, milestoneStatusLabel } from "@/lib/project-loop";
 import { oneParam, safeFlash } from "@/lib/admin-control";
 import { prisma } from "@/lib/db";
 
@@ -80,7 +80,7 @@ export default async function AdminDisputePage({
       <section className="admin-panel">
         <h2>Milestones</h2>
         {project.milestones.length === 0 ? <AdminEmpty>No milestones.</AdminEmpty> : (
-          <ul className="admin-list">{project.milestones.map((milestone) => <li key={milestone.id}>{milestone.title} · {milestone.status}</li>)}</ul>
+          <ul className="admin-list">{project.milestones.map((milestone) => <li key={milestone.id}>{milestone.title} · <StatusPill tone={milestone.status === "done" ? "good" : milestone.status === "active" ? "pending" : "neutral"}>{milestoneStatusLabel(milestone.status)}</StatusPill></li>)}</ul>
         )}
       </section>
       <section className="admin-panel">
@@ -107,7 +107,7 @@ export default async function AdminDisputePage({
                     cancelHref={back}
                   />
                 ) : (
-                  <p>{review.moderated ? <Link href={`${back}?confirm=show-${review.id}`}>Show in the average</Link> : <Link href={`${back}?confirm=hide-${review.id}`}>Hide from the average</Link>}</p>
+                  <p>{review.moderated ? <Link className="admin-quiet" href={`${back}?confirm=show-${review.id}`}>Show in the average</Link> : <Link className="admin-quiet" href={`${back}?confirm=hide-${review.id}`}>Hide from the average</Link>}</p>
                 )}
               </li>
             ))}
@@ -165,14 +165,14 @@ export default async function AdminDisputePage({
               <label>Minor units<input name="partialAmountMinor" required inputMode="numeric" defaultValue={draftAmount} /></label>
               <label>Currency<input name="partialCurrency" required maxLength={3} defaultValue={draftCurrency} placeholder="USD" /></label>
               <label className="admin-check"><input type="checkbox" name="alsoRelease" value="yes" defaultChecked={alsoRelease} /> Also release escrow</label>
-              <button type="submit">Review partial settlement</button>
+              <button type="submit" className="admin-quiet-button">Review partial settlement</button>
             </form>
           )}
           {confirm !== "release" && confirm !== "refund" && confirm !== "close" && !(confirm === "partial" && draftAmount && draftCurrency) ? (
             <div className="admin-actions">
-              {both && project.escrow && project.escrow.status !== "released" && project.escrow.status !== "refunded" ? <Link href={`${back}?confirm=release`}>Release</Link> : null}
-              {project.escrow && project.escrow.status !== "refunded" ? <Link href={`${back}?confirm=refund`}>Refund</Link> : null}
-              <Link href={`${back}?confirm=close`}>Close</Link>
+              {both && project.escrow && project.escrow.status !== "released" && project.escrow.status !== "refunded" ? <Link className="admin-primary" href={`${back}?confirm=release`}>Release</Link> : null}
+              {project.escrow && project.escrow.status !== "refunded" ? <Link className="admin-quiet" href={`${back}?confirm=refund`}>Refund</Link> : null}
+              <Link className={both && project.escrow && project.escrow.status !== "released" && project.escrow.status !== "refunded" ? "admin-quiet" : "admin-primary"} href={`${back}?confirm=close`}>Close</Link>
             </div>
           ) : null}
           <p className="admin-note">A partial amount is stored as entered. It does not create an outcome card unless you also choose release, and release still requires both completion marks.</p>

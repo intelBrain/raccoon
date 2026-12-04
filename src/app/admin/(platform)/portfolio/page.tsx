@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
-import { AdminEmpty, AdminFlash, AdminPager, SortLink, StatusPill, shortDate } from "@/components/admin-ui";
+import { AdminEmpty, AdminFlash, AdminPager, AdminTable, SortLink, StatusPill, shortDate } from "@/components/admin-ui";
 import { ADMIN_PAGE_SIZE, adminHref, endOfFilterDate, oneParam, pageWindow, parseFilterDate, parsePage, parseSortDir, safeFlash, sortToggle } from "@/lib/admin-control";
 import { prisma } from "@/lib/db";
 
@@ -70,7 +70,7 @@ export default async function AdminPortfolioPage({
         <Link href="/admin/portfolio">Clear</Link>
       </form>
       {cards.length === 0 ? <AdminEmpty>No outcome cards match these filters.</AdminEmpty> : (
-        <table className="admin-table">
+        <AdminTable>
           <thead>
             <tr>
               <th><SortLink href={adminHref("/admin/portfolio", current, { sort: "title", dir: sortToggle(sort, dir, "title"), page: null })} label="Title" active={sort === "title"} dir={dir} /></th>
@@ -89,7 +89,7 @@ export default async function AdminPortfolioPage({
               </tr>
             ))}
           </tbody>
-        </table>
+        </AdminTable>
       )}
       <AdminPager
         label="Outcome card pages"

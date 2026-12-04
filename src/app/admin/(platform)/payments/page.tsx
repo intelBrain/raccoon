@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
-import { AdminEmpty, AdminFlash, AdminPager, ConfirmPost, SortLink, StatusPill, shortDate } from "@/components/admin-ui";
+import { AdminEmpty, AdminFlash, AdminPager, AdminTable, ConfirmPost, SortLink, StatusPill, shortDate } from "@/components/admin-ui";
 import { ADMIN_PAGE_SIZE, addRevenue, adminHref, adminMoneyLabel, endOfFilterDate, oneParam, pageWindow, parseFilterAmountMinor, parseFilterDate, parsePage, parseSortDir, safeFlash, sortToggle } from "@/lib/admin-control";
 import { getPayoutCurrencies } from "@/lib/admin-actions";
 import { prisma } from "@/lib/db";
@@ -193,14 +193,14 @@ export default async function AdminPaymentsPage({
         <label>To<input type="date" name="to" defaultValue={to} /></label>
         <label>Min<input name="min" defaultValue={oneParam(query.min)} inputMode="decimal" /></label>
         <label>Max<input name="max" defaultValue={oneParam(query.max)} inputMode="decimal" /></label>
-        <button type="submit">Apply</button>
+        <button type="submit" className={confirm ? "admin-quiet-button" : undefined}>Apply</button>
         <Link href="/admin/payments">Clear</Link>
       </form>
       {showPayments ? (
         <section className="admin-panel">
           <h2>Payments</h2>
           {payments.length === 0 ? <AdminEmpty>No payments match these filters.</AdminEmpty> : (
-            <table className="admin-table">
+            <AdminTable>
               <thead>
                 <tr>
                   <th>User</th>
@@ -228,7 +228,7 @@ export default async function AdminPaymentsPage({
                   );
                 })}
               </tbody>
-            </table>
+            </AdminTable>
           )}
           <AdminPager
             label="Payment pages"
@@ -246,7 +246,7 @@ export default async function AdminPaymentsPage({
         <section className="admin-panel">
           <h2>Escrow</h2>
           {escrows.length === 0 ? <AdminEmpty>No escrow rows match these filters.</AdminEmpty> : (
-            <table className="admin-table">
+            <AdminTable>
               <thead>
                 <tr>
                   <th>Project</th>
@@ -276,7 +276,7 @@ export default async function AdminPaymentsPage({
                   );
                 })}
               </tbody>
-            </table>
+            </AdminTable>
           )}
           <AdminPager
             label="Escrow pages"

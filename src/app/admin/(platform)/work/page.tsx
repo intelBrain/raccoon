@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
-import { AdminEmpty, AdminFlash, AdminPager, SortLink, StatusPill, shortDate } from "@/components/admin-ui";
+import { AdminEmpty, AdminFlash, AdminPager, AdminTable, SortLink, StatusPill, shortDate } from "@/components/admin-ui";
 import { ADMIN_PAGE_SIZE, adminHref, endOfFilterDate, oneParam, pageWindow, parseFilterAmountMinor, parseFilterDate, parsePage, parseSortDir, safeFlash, sortToggle } from "@/lib/admin-control";
 import { prisma } from "@/lib/db";
 import { formatProjectMoney, projectStatusLabel } from "@/lib/project-loop";
@@ -126,7 +126,7 @@ export default async function AdminWorkPage({
       <section className="admin-panel">
         <h2>Projects</h2>
         {projects.length === 0 ? <AdminEmpty>No projects match these filters.</AdminEmpty> : (
-          <table className="admin-table">
+          <AdminTable>
             <thead>
               <tr>
                 <th><SortLink href={adminHref("/admin/work", current, { sort: "title", dir: sortToggle(projectSort, projectDir, "title"), page: null })} label="Title" active={projectSort === "title"} dir={projectDir} /></th>
@@ -147,7 +147,7 @@ export default async function AdminWorkPage({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </AdminTable>
         )}
         <AdminPager
           label="Project pages"
@@ -163,7 +163,7 @@ export default async function AdminWorkPage({
       <section className="admin-panel">
         <h2>Jobs</h2>
         {jobs.length === 0 ? <AdminEmpty>No jobs match these filters.</AdminEmpty> : (
-          <table className="admin-table">
+          <AdminTable>
             <thead>
               <tr>
                 <th><SortLink href={adminHref("/admin/work", current, { jsort: "title", jdir: sortToggle(jobSort, jobDir, "title"), jpage: null })} label="Title" active={jobSort === "title"} dir={jobDir} /></th>
@@ -182,7 +182,7 @@ export default async function AdminWorkPage({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </AdminTable>
         )}
         <AdminPager
           label="Job pages"

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { AdminFlash, shortDate } from "@/components/admin-ui";
+import { AdminFlash, AdminTable, shortDate } from "@/components/admin-ui";
 import { addRevenue, oneParam, safeFlash } from "@/lib/admin-control";
 import { prisma } from "@/lib/db";
 import { formatProjectMoney } from "@/lib/project-loop";
@@ -111,7 +111,7 @@ export default async function PlatformOverviewPage({
           <Link href="/admin/audit">Full log</Link>
         </div>
         {audits.length === 0 ? <p className="admin-empty">No audit entries yet.</p> : (
-          <table className="admin-table">
+          <AdminTable>
             <thead><tr><th>When</th><th>Who</th><th>What</th><th>Target</th></tr></thead>
             <tbody>
               {audits.map((row) => (
@@ -123,7 +123,7 @@ export default async function PlatformOverviewPage({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </AdminTable>
         )}
       </section>
     </div>

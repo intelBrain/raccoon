@@ -1,9 +1,17 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Button, Card } from "@/components/ui";
+import { AdminEmpty, AdminTable, StatusPill } from "@/components/admin-ui";
 import { currentUser, isPlatformAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { platformPeriods } from "@/lib/platform-analytics";
 import { LocalizedTimestamp } from "@/components/localized-timestamp";
+
+function recordTone(status: string): "good" | "pending" | "issue" | "neutral" {
+  if (["active", "open", "completed", "hired", "succeeded"].includes(status)) return "good";
+  if (["suspended", "pending", "in_progress", "review", "interview"].includes(status)) return "pending";
+  if (["blocked", "failed", "cancelled", "rejected", "closed"].includes(status)) return "issue";
+  return "neutral";
+}
 
 export const dynamic = "force-dynamic";
 
@@ -166,69 +174,61 @@ export default async function AdminRecordsPage({
     `/admin/records?type=${type}&q=${encodeURIComponent(search)}&page=${target}`;
 
   return (
-    <main className="admin-dashboard mx-auto max-w-7xl space-y-6">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="eyebrow-label">Raccoon · Operations</p>
-          <h1 className="mt-1 text-3xl font-semibold tracking-tight">{TITLES[type]}</h1>
-          <p className="mt-2 text-sm text-slate-500">{total.toLocaleString()} records · page {page} of {pageCount}</p>
-        </div>
-        <Button href="/admin" variant="ghost">Back to overview</Button>
+    <div className="admin-page">
+      <header className="admin-page-head">
+        <h1>{TITLES[type]}</h1>
+        <p>{total.toLocaleString()} records · page {page} of {pageCount}</p>
       </header>
-
-      <Card>
-        <form className="flex flex-col gap-3 sm:flex-row" action="/admin/records" method="get">
-          <input type="hidden" name="type" value={type} />
-          <label className="sr-only" htmlFor="admin-record-search">Search records</label>
+      <form className="admin-filters" action="/admin/records" method="get">
+        <label>List
+          <select name="type" defaultValue={type}>
+            {RECORD_TYPES.map((item) => <option key={item} value={item}>{TITLES[item]}</option>)}
+          </select>
+        </label>
+        <label htmlFor="admin-record-search">Search
           <input
             id="admin-record-search"
-            className="theme-input min-h-11 min-w-0 flex-1 rounded-xl border px-3 py-2 text-sm"
             type="search"
             name="q"
             defaultValue={search}
-            placeholder={type === "applications" ? "Search job, seeker, or email" : "Search by name, email, job, or location"}
+            placeholder={type === "applications" ? "Job, talent, or email" : "Name, email, job, or location"}
           />
-          <Button type="submit">Search</Button>
-        </form>
-
-        <div className="mt-5 overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="text-xs uppercase tracking-wide text-slate-500">
-              <tr>
-                <th className="py-3 pr-4">Record</th>
-                <th className="pr-4">Status</th>
-                <th className="pr-4">Details</th>
-                <th className="text-right">{type === "active-users" ? "Last login" : "Created"}</th>
+        </label>
+        <button type="submit">Search</button>
+      </form>
+      {rows.length === 0 ? <AdminEmpty>No matching records.</AdminEmpty> : (
+        <AdminTable>
+          <thead>
+            <tr>
+              <th>Record</th>
+              <th>Status</th>
+              <th>Details</th>
+              <th>{type === "active-users" ? "Last login" : "Created"}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id}>
+                <td>
+                  {row.href ? <a href={row.href}>{row.title}</a> : row.title}
+                  <span className="admin-note">{row.subtitle}</span>
+                </td>
+                <td><StatusPill tone={recordTone(row.status)}>{row.status.replaceAll("_", " ")}</StatusPill></td>
+                <td>{row.detail}</td>
+                <td><LocalizedTimestamp dateTime={row.date.toISOString()} className="timestamp" /></td>
               </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.id}>
-                  <td className="py-3 pr-4">
-                    {row.href ? <a className="font-semibold text-sky-700 hover:underline" href={row.href}>{row.title}</a> : <span className="font-semibold">{row.title}</span>}
-                    <span className="mt-1 block text-xs text-slate-500">{row.subtitle}</span>
-                  </td>
-                  <td className="pr-4 capitalize">{row.status.replaceAll("_", " ")}</td>
-                  <td className="pr-4 text-slate-500">{row.detail}</td>
-                  <td className="whitespace-nowrap text-right text-xs text-slate-500">
-                    <LocalizedTimestamp dateTime={row.date.toISOString()} className="timestamp" />
-                  </td>
-                </tr>
-              ))}
-              {rows.length === 0 ? (
-                <tr><td colSpan={4} className="py-10 text-center text-slate-500">No matching records found.</td></tr>
-              ) : null}
-            </tbody>
-          </table>
+            ))}
+          </tbody>
+        </AdminTable>
+      )}
+      <nav className="admin-pager" aria-label="Record pages">
+        <p>Showing {rows.length ? skip + 1 : 0}–{skip + rows.length} of {total}</p>
+        <div>
+          {previous ? <Link href={paginationHref(previous)}>Previous</Link> : <span>Previous</span>}
+          <span>Page {page} of {pageCount}</span>
+          {next ? <Link href={paginationHref(next)}>Next</Link> : <span>Next</span>}
         </div>
-        <nav className="mt-5 flex items-center justify-between border-t border-slate-200/70 pt-4" aria-label="Record pages">
-          <span className="text-xs text-slate-500">Showing {rows.length ? skip + 1 : 0}–{skip + rows.length} of {total}</span>
-          <div className="flex gap-2">
-            {previous ? <Button href={paginationHref(previous)} variant="ghost">Previous</Button> : null}
-            {next ? <Button href={paginationHref(next)} variant="ghost">Next</Button> : null}
-          </div>
-        </nav>
-      </Card>
-    </main>
+      </nav>
+    </div>
   );
 }

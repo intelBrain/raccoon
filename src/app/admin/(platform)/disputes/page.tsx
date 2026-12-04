@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
-import { AdminEmpty, AdminFlash, AdminPager, SortLink, StatusPill, shortDate } from "@/components/admin-ui";
+import { AdminEmpty, AdminFlash, AdminPager, AdminTable, SortLink, StatusPill, shortDate } from "@/components/admin-ui";
 import { ADMIN_PAGE_SIZE, adminHref, endOfFilterDate, oneParam, pageWindow, parseFilterDate, parsePage, parseSortDir, safeFlash, sortToggle } from "@/lib/admin-control";
 import { prisma } from "@/lib/db";
 
@@ -66,7 +66,7 @@ export default async function AdminDisputesPage({
         <Link href="/admin/disputes">Clear</Link>
       </form>
       {rows.length === 0 ? <AdminEmpty>No disputes match these filters.</AdminEmpty> : (
-        <table className="admin-table">
+        <AdminTable>
           <thead>
             <tr>
               <th>Project</th>
@@ -87,7 +87,7 @@ export default async function AdminDisputesPage({
               </tr>
             ))}
           </tbody>
-        </table>
+        </AdminTable>
       )}
       <AdminPager
         label="Dispute pages"

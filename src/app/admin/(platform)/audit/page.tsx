@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
-import { AdminEmpty, AdminFlash, AdminPager, SortLink, shortDate } from "@/components/admin-ui";
+import { AdminEmpty, AdminFlash, AdminPager, AdminTable, SortLink, shortDate } from "@/components/admin-ui";
 import { ADMIN_PAGE_SIZE, adminHref, auditMetadataSummary, endOfFilterDate, oneParam, pageWindow, parseFilterDate, parsePage, parseSortDir, safeFlash, sortToggle } from "@/lib/admin-control";
 import { prisma } from "@/lib/db";
 
@@ -62,7 +62,7 @@ export default async function AdminAuditPage({
         <Link href="/admin/audit">Clear</Link>
       </form>
       {rows.length === 0 ? <AdminEmpty>No audit entries match these filters.</AdminEmpty> : (
-        <table className="admin-table">
+        <AdminTable>
           <thead>
             <tr>
               <th><SortLink href={adminHref("/admin/audit", current, { sort: "createdAt", dir: sortToggle(sort, dir, "createdAt"), page: null })} label="When" active={sort === "createdAt"} dir={dir} /></th>
@@ -83,7 +83,7 @@ export default async function AdminAuditPage({
               </tr>
             ))}
           </tbody>
-        </table>
+        </AdminTable>
       )}
       <AdminPager
         label="Audit pages"

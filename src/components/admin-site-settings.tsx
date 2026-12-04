@@ -77,38 +77,32 @@ export function AdminSiteSettings({
   }
 
   return (
-    <section id="platform-site-settings" className="dashboard-group" aria-label="Public site settings">
-      <h2 className="dashboard-group-title">Site settings</h2>
-      <div className="grid gap-5 xl:grid-cols-2">
-      <div className="surface-card rounded-2xl p-5 xl:col-span-2">
-        <div className="grid gap-8 xl:grid-cols-2">
-          <div>
-            <h2 className="font-semibold">Homepage header</h2>
-            <p className="mt-1 text-sm text-slate-500">
-              The heading at the top of the public homepage. Plain text, up to 120 characters. Leave the text blank to show {DEFAULT_HOMEPAGE_HEADER}. Choose Regular or Italic, a size from Small through Extra large, and Left, Center, or Right.
-            </p>
-            <div className="mt-5">
-              <HomepageHeaderEditor initial={homepageHeader} />
-            </div>
-          </div>
-          <div>
-            <h2 className="font-semibold">Homepage figures</h2>
-            <p className="mt-1 text-sm text-slate-500">
-              Set the numbers for open opportunities, job seekers, and employers. Leave a field blank to use the live database count. The homepage counts up to the saved figure.
-            </p>
-            <div className="mt-5">
-              <HomepageStatsEditor initial={homepageStats} live={liveHomepageStats} />
-            </div>
-          </div>
-        </div>
+    <>
+    <section id="platform-site-settings" className="admin-panel" aria-label="Homepage header">
+      <h2>Homepage header</h2>
+      <p className="admin-note">
+        The heading at the top of the public homepage. Plain text, up to 120 characters. Leave the text blank to show {DEFAULT_HOMEPAGE_HEADER}. Choose Regular or Italic, a size from Small through Extra large, and Left, Center, or Right.
+      </p>
+      <div className="admin-stack">
+        <HomepageHeaderEditor initial={homepageHeader} />
       </div>
-      <div className="surface-card rounded-2xl p-5">
-        <h2 className="font-semibold">Black November promotion</h2>
-        <p className="mt-1 text-sm text-slate-500">
-          Edit the home-page card and countdown. The introductory $19.99 cap applies to USD checkout only; the final quote is shown before payment.
-        </p>
-        <form className="mt-5 grid gap-4" onSubmit={savePromo}>
-          <label className="flex items-center gap-3 text-sm font-medium">
+    </section>
+    <section className="admin-panel" aria-label="Homepage figures">
+      <h2>Homepage figures</h2>
+      <p className="admin-note">
+        Set the numbers for open opportunities, job seekers, and employers. Leave a field blank to use the live database count. The homepage counts up to the saved figure.
+      </p>
+      <div className="admin-stack">
+        <HomepageStatsEditor initial={homepageStats} live={liveHomepageStats} />
+      </div>
+    </section>
+    <section className="admin-panel" aria-label="Black November promotion">
+      <h2>Black November promotion</h2>
+      <p className="admin-note">
+        Edit the home-page card and countdown. The introductory $19.99 cap applies to USD checkout only; the final quote is shown before payment.
+      </p>
+      <form className="admin-stack" onSubmit={savePromo}>
+          <label className="admin-check">
             <input type="checkbox" checked={promo.enabled} onChange={(event) => setPromo({ ...promo, enabled: event.target.checked })} />
             Show the promotion while it is active
           </label>
@@ -138,18 +132,16 @@ export function AdminSiteSettings({
             {promoBusy ? "Saving…" : "Save promotion"}
           </button>
         </form>
-        {promoMessage ? <p className="mt-3 text-sm text-emerald-700" role="status">{promoMessage}</p> : null}
-        {promoError ? <p className="mt-3 text-sm text-rose-700" role="alert">{promoError}</p> : null}
-      </div>
-
-      <div className="surface-card rounded-2xl p-5">
-        <h2 className="font-semibold">Raccoon social media</h2>
-        <p className="mt-1 text-sm text-slate-500">Add a public profile URL or handle, or remove one. A removed handle disappears from the footer. Links are checked against each platform before they appear.</p>
-        <div className="mt-5">
-          <SocialLinksEditor initialLinks={initialSocialLinks} />
-        </div>
-      </div>
+        {promoMessage ? <p className="admin-flash is-good" role="status">{promoMessage}</p> : null}
+        {promoError ? <p className="admin-flash is-issue" role="alert">{promoError}</p> : null}
+    </section>
+    <section className="admin-panel" aria-label="Raccoon social media">
+      <h2>Raccoon social media</h2>
+      <p className="admin-note">Add a public profile URL or handle, or remove one. A removed handle disappears from the footer. Links are checked against each platform before they appear.</p>
+      <div className="admin-stack">
+        <SocialLinksEditor initialLinks={initialSocialLinks} />
       </div>
     </section>
+    </>
   );
 }

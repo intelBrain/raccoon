@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
-import { AdminEmpty, AdminFlash, AdminPager, SortLink, StatusPill, shortDate } from "@/components/admin-ui";
+import { AdminEmpty, AdminFlash, AdminPager, AdminTable, SortLink, StatusPill, shortDate } from "@/components/admin-ui";
 import { ADMIN_PAGE_SIZE, adminHref, oneParam, pageWindow, parsePage, parseSortDir, safeFlash, sortToggle } from "@/lib/admin-control";
 import { prisma } from "@/lib/db";
 import { endOfFilterDate, parseFilterDate } from "@/lib/admin-control";
@@ -90,7 +90,7 @@ export default async function AdminUsersPage({
         <Link href="/admin/users">Clear</Link>
       </form>
       {users.length === 0 ? <AdminEmpty>No accounts match these filters.</AdminEmpty> : (
-        <table className="admin-table">
+        <AdminTable>
           <thead>
             <tr>
               <th><SortLink href={sortHref("name")} label="Name" active={sort === "name"} dir={dir} /></th>
@@ -111,7 +111,7 @@ export default async function AdminUsersPage({
               </tr>
             ))}
           </tbody>
-        </table>
+        </AdminTable>
       )}
       <AdminPager
         label="User pages"

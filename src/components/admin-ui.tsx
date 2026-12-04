@@ -23,6 +23,14 @@ export function AdminEmpty({ children }: { children: ReactNode }) {
   return <p className="admin-empty">{children}</p>;
 }
 
+export function AdminTable({ children }: { children: ReactNode }) {
+  return (
+    <div className="admin-table-scroll">
+      <table className="admin-table">{children}</table>
+    </div>
+  );
+}
+
 export function SortLink({ href, label, active, dir }: { href: string; label: string; active: boolean; dir: "asc" | "desc" }) {
   return (
     <Link href={href}>
@@ -81,7 +89,7 @@ export function ConfirmPost({
       <p>{consequence}</p>
       <div className="admin-confirm-actions">
         <button type="submit">{submitLabel}</button>
-        <Link href={cancelHref}>Cancel</Link>
+        <Link className="admin-quiet" href={cancelHref}>Cancel</Link>
       </div>
     </form>
   );

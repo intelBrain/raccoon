@@ -7,6 +7,7 @@ export type PricingInput = {
   userTier: "free" | "plus" | "pro";
   currency: string;
   promo?: BlackNovemberPromo | null;
+  baseFeeMinor?: number;
 };
 
 export type FeeBreakdown = {
@@ -40,7 +41,7 @@ const LOCATION: Record<string, number> = {
 };
 
 export function quoteConnection(input: PricingInput): FeeBreakdown {
-  const base = 3000;
+  const base = input.baseFeeMinor ?? 3000;
   const seniorityMultiplier = SENIORITY[input.seniority] ?? 1;
   const locationMultiplier = LOCATION[input.location] ?? 1;
   const demandMultiplier = input.demand === "high" ? 1.25 : input.demand === "low" ? 0.9 : 1;

@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { Button, Card } from "@/components/ui";
 import { currentUser, isPlatformAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { platformPeriods } from "@/lib/platform-analytics";
 import { LocalizedTimestamp } from "@/components/localized-timestamp";
 
 export const dynamic = "force-dynamic";
@@ -54,14 +55,15 @@ export default async function AdminRecordsPage({
 
   let total = 0;
   let rows: RecordRow[] = [];
+  const { end, activeSince } = platformPeriods(new Date());
+  const createdAt = { lte: end };
 
   if (type === "users" || type === "active-users") {
-    const activeSince = new Date();
-    activeSince.setTime(activeSince.getTime() - 30 * 24 * 60 * 60 * 1000);
     const where = {
+      createdAt,
       deletedAt: null,
       ...userSearch,
-      ...(type === "active-users" ? { lastLoginAt: { gte: activeSince } } : {}),
+      ...(type === "active-users" ? { lastLoginAt: { gte: activeSince, lte: end } } : {}),
     };
     total = await prisma.user.count({ where });
     page = Math.min(safeRequestedPage, Math.max(1, Math.ceil(total / PAGE_SIZE)));
@@ -84,6 +86,7 @@ export default async function AdminRecordsPage({
       }));
   } else if (type === "open-jobs" || type === "top-jobs") {
     const where = {
+      createdAt,
       deletedAt: null,
       ...(type === "open-jobs" ? { status: "open" } : {}),
       ...jobSearch,
@@ -117,6 +120,7 @@ export default async function AdminRecordsPage({
       }));
   } else {
     const where = {
+      createdAt,
       job: { deletedAt: null },
       seeker: { deletedAt: null },
       ...(search
@@ -165,7 +169,7 @@ export default async function AdminRecordsPage({
     <main className="admin-dashboard mx-auto max-w-7xl space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-sm font-medium text-sky-700">Raccoon · Operations</p>
+          <p className="eyebrow-label">Raccoon · Operations</p>
           <h1 className="mt-1 text-3xl font-semibold tracking-tight">{TITLES[type]}</h1>
           <p className="mt-2 text-sm text-slate-500">{total.toLocaleString()} records · page {page} of {pageCount}</p>
         </div>
@@ -199,7 +203,7 @@ export default async function AdminRecordsPage({
             </thead>
             <tbody>
               {rows.map((row) => (
-                <tr key={row.id} className="border-t border-slate-200/70">
+                <tr key={row.id}>
                   <td className="py-3 pr-4">
                     {row.href ? <a className="font-semibold text-sky-700 hover:underline" href={row.href}>{row.title}</a> : <span className="font-semibold">{row.title}</span>}
                     <span className="mt-1 block text-xs text-slate-500">{row.subtitle}</span>

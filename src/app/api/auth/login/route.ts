@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { loginUser, setSessionCookie } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { isDepartmentId } from "@/lib/department-types";
+import { recaptchaConfigured, verifyRecaptcha } from "@/lib/recaptcha";
 import { redirectToPath } from "@/lib/request-origin";
 
 export async function POST(request: NextRequest) {
@@ -14,6 +15,15 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    const siteKey = process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY;
+    const secret = process.env.RECAPTCHA_SECRET_KEY;
+    if (Boolean(siteKey) !== Boolean(secret)) {
+      return redirectToPath(`/login?error=${encodeURIComponent("Sign-in verification is not configured.")}`);
+    }
+    if (secret && recaptchaConfigured(siteKey, secret)) {
+      const human = await verifyRecaptcha(String(form.get("g-recaptcha-response") || ""), secret, request.headers.get("x-forwarded-for")?.split(",")[0]?.trim());
+      if (!human) return redirectToPath(`/login?error=${encodeURIComponent("Confirm you are human, then try again.")}`);
+    }
     const result = await loginUser(String(form.get("email") || ""), String(form.get("password") || ""), {
       ip: request.headers.get("x-forwarded-for") ?? undefined,
       userAgent: request.headers.get("user-agent") ?? undefined,

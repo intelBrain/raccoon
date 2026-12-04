@@ -12,7 +12,8 @@ const sections: LegalSection[] = [
     content: (
       <p>
         Direct Connect is a paid platform feature that may unlock the introduction or employer-contact
-        access described on the relevant job page after a seeker has completed the required identity review.
+        access described on the relevant job or project page after Paystack confirms the fee. An identity
+        document is not required.
         It is not a job placement, interview, endorsement,
         response, or guarantee of employment. Employers remain responsible for their own hiring decisions.
       </p>
@@ -45,7 +46,7 @@ const sections: LegalSection[] = [
         Where offered, an eligible Raccoon wallet balance may be debited and recorded in the wallet ledger.
         A wallet balance is an internal service ledger value, not a bank account, deposit, or investment,
         and is not represented as cash. Where configured, one-time card payments use Stripe Checkout and are
-        verified through signed Stripe webhooks. Raccoon offers card payments only; Binance Pay and M-Pesa
+        verified through signed Stripe webhooks. Direct Connect fees are collected by Paystack and open only after the signed Paystack webhook matches the amount, currency, and payment reference. Binance Pay and M-Pesa STK push
         are not available. Any sandbox checkout is a non-production simulation, not a real payment.
       </p>
     ),

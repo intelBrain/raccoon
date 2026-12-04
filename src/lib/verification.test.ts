@@ -2,22 +2,24 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { isAccountVerified, isEligibleForSeekerVerification, isEmployerVerified } from "./verification-policy.ts";
 
-test("seeker verification requires verified KYC and a paid connection", () => {
-  assert.equal(isEligibleForSeekerVerification("verified", true), true);
-  assert.equal(isEligibleForSeekerVerification("verified", false), false);
-  assert.equal(isEligibleForSeekerVerification("pending", true), false);
-  assert.equal(isEligibleForSeekerVerification("unverified", true), false);
+test("seeker verification follows a sample project, CV, three skill points, and a paid Direct Connect", () => {
+  const ready = { hasSampleProject: true, hasCv: true, hasSkillFit: true, hasPaidConnection: true };
+  assert.equal(isEligibleForSeekerVerification(ready), true);
+  assert.equal(isEligibleForSeekerVerification({ ...ready, hasPaidConnection: false }), false);
+  assert.equal(isEligibleForSeekerVerification({ ...ready, hasCv: false }), false);
+  assert.equal(isEligibleForSeekerVerification({ ...ready, hasSampleProject: false }), false);
+  assert.equal(isEligibleForSeekerVerification({ ...ready, hasSkillFit: false }), false);
 });
 
-test("admins, reviewed seekers, and approved employers receive account badges", () => {
+test("admins, ready seekers, and approved employers receive account badges", () => {
   assert.equal(isAccountVerified({ role: "admin" }), true);
   assert.equal(
-    isAccountVerified({ role: "seeker", kycStatus: "verified", seeker: { verifiedAt: new Date() } }),
+    isAccountVerified({ role: "seeker", kycStatus: "unverified", seeker: { verifiedAt: new Date() } }),
     true,
   );
   assert.equal(
     isAccountVerified({ role: "seeker", kycStatus: "pending", seeker: { verifiedAt: new Date() } }),
-    false,
+    true,
   );
   assert.equal(
     isAccountVerified({ role: "seeker", kycStatus: "verified", seeker: { verifiedAt: null } }),
@@ -27,7 +29,7 @@ test("admins, reviewed seekers, and approved employers receive account badges", 
   assert.equal(isAccountVerified({ role: "employer", kycStatus: "pending" }), false);
 });
 
-test("employer verification requires HR-approved company documents", () => {
+test("an employer account is verified only after the automatic document check", () => {
   assert.equal(isEmployerVerified("verified"), true);
   assert.equal(isEmployerVerified("pending"), false);
   assert.equal(isEmployerVerified("rejected"), false);

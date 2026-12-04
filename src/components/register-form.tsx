@@ -46,8 +46,16 @@ export function RegisterForm({ role }: { role: "seeker" | "employer" }) {
           <p className="mt-1 text-xs text-rose-600" role="alert">Passwords do not match.</p>
         ) : null}
       </div>
-      {role === "employer" ? <Field name="companyName" label="Company name" maxLength={160} required /> : null}
-      <Button type="submit" className="create-account-cta">Create account</Button>
+      {role === "employer" ? (
+        <>
+          <Field name="companyName" label="Company name" maxLength={160} required />
+          <Field name="phone" label="Work phone (optional)" autoComplete="tel" maxLength={40} />
+        </>
+      ) : (
+        <Field name="phone" label="Phone (optional)" autoComplete="tel" maxLength={40} />
+      )}
+      <p className="text-xs leading-5 text-slate-500">Use at least 12 characters. We email a short welcome when mail delivery is configured.</p>
+      <Button type="submit" className="create-account-cta">Create {role === "employer" ? "employer" : "seeker"} account</Button>
     </form>
   );
 }

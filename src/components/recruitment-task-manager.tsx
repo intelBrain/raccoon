@@ -48,14 +48,14 @@ export function RecruitmentTaskManager({
   }
 
   return (
-    <details className="mt-3 rounded-xl border border-slate-200 bg-white p-3">
-      <summary className="cursor-pointer text-xs font-semibold text-sky-800">
+    <details className="mt-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
+      <summary className="quiet-link cursor-pointer text-xs">
         Recruitment steps · {tasks.length}
       </summary>
       {tasks.length ? (
         <div className="mt-3 space-y-3">
           {tasks.map((task) => (
-            <article key={task.id} className="rounded-lg border border-slate-100 bg-slate-50 p-3 text-xs">
+            <article key={task.id} className="inset-note p-3 text-xs">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <p className="font-semibold">{task.title}</p>
@@ -64,9 +64,9 @@ export function RecruitmentTaskManager({
                 {task.dueAt ? <time className="text-slate-500" dateTime={new Date(task.dueAt).toISOString()}>Due {new Date(task.dueAt).toLocaleDateString()}</time> : null}
               </div>
               <p className="mt-2 whitespace-pre-wrap leading-5 text-slate-600">{task.instructions}</p>
-              {task.filename ? <a className="mt-2 inline-flex font-semibold text-sky-800 underline" href={`/api/recruitment/tasks/${task.id}/file`}>Download task file · {task.filename}</a> : null}
-              {task.responseText ? <p className="mt-2 whitespace-pre-wrap rounded-md bg-white p-2 leading-5">{task.responseText}</p> : null}
-              {task.responseFilename ? <a className="mt-2 block font-semibold text-sky-800 underline" href={`/api/recruitment/tasks/${task.id}/file?purpose=response`}>Download candidate file · {task.responseFilename}</a> : null}
+              {task.filename ? <a className="quiet-link mt-2 inline-flex" href={`/api/recruitment/tasks/${task.id}/file`}>Download task file · {task.filename}</a> : null}
+              {task.responseText ? <p className="inset-note mt-2 whitespace-pre-wrap p-2 leading-5">{task.responseText}</p> : null}
+              {task.responseFilename ? <a className="quiet-link mt-2 block" href={`/api/recruitment/tasks/${task.id}/file?purpose=response`}>Download candidate file · {task.responseFilename}</a> : null}
               {task.score !== null ? <p className="mt-2 font-semibold">Performance score: {task.score}/100</p> : null}
               {task.feedback ? <p className="mt-1 whitespace-pre-wrap text-slate-600">Feedback: {task.feedback}</p> : null}
               {["submitted", "signed"].includes(task.status) ? (

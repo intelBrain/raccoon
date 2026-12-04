@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { notify } from "@/lib/notify";
 import { redirectToPath } from "@/lib/request-origin";
 import { isApplicationStage } from "@/lib/application-policy";
+import { awardDecision } from "@/lib/award";
 
 export async function POST(request: NextRequest) {
   const user = await requirePermission("applications:manage");
@@ -17,6 +18,12 @@ export async function POST(request: NextRequest) {
   });
   if (!isPlatformAdmin(user) && (user.role !== "employer" || application.job.employerId !== user.id)) {
     return redirectToPath("/employer?error=forbidden");
+  }
+  if (stage === "hired" && application.stage !== "hired") {
+    const decision = await awardDecision(application.seekerId, { jobId: application.jobId });
+    if (!decision.allowed) {
+      return redirectToPath(`/employer?awardError=${encodeURIComponent(decision.message ?? "This person cannot be awarded yet.")}`);
+    }
   }
   await prisma.application.update({ where: { id }, data: { stage } });
   await notify(application.seekerId, "Pipeline update", `Your application is now ${stage}.`, "email");

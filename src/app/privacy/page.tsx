@@ -67,7 +67,7 @@ const sections: LegalSection[] = [
         services they provide. OpenAI receives extracted CV text only after you give the specific summary
         consent. When Stripe Checkout is enabled, Stripe processes payment and billing information under its
         own privacy terms; Raccoon stores transaction references, amounts, currency, and status, but does not
-        receive full card numbers. Raccoon currently offers card payments only, not Binance Pay or M-Pesa.
+        receive full card numbers. Paystack processes the Direct Connect fee. Raccoon stores the amount, currency, payment reference, and status, and does not ask for or store a PIN or card number. Binance Pay is not offered.
         We may disclose
         information when required by law or reasonably necessary to protect users, the service, or legal
         rights. Employers are responsible for their own handling of candidate information they receive.

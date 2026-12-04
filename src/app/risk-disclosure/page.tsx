@@ -45,8 +45,8 @@ const sections: LegalSection[] = [
     content: (
       <p>
         Production card checkout is available only when Stripe keys and signed webhook processing are
-        configured. Raccoon offers card payments through Stripe only; M-Pesa and Binance Pay are not
-        available. A sandbox payment shown in a development or test environment is simulated and has no
+        configured. Direct Connect fees are collected by Paystack
+        and stay pending until the signed Paystack webhook matches the amount, currency, and payment reference. Binance Pay is not available. A sandbox payment shown in a development or test environment is simulated and has no
         real settlement value. Never rely on a screenshot, email, or third-party message as proof of payment;
         check the transaction status in the service and with your payment provider.
       </p>

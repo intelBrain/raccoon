@@ -10,6 +10,7 @@ import { hasCompletedBio } from "@/lib/profile-policy";
 import { isEmployerVerified } from "@/lib/verification";
 import { VerifiedBadge } from "@/components/verified-badge";
 import { getBlackNovemberPromo } from "@/lib/promo";
+import { getDirectConnectBaseFee } from "@/lib/direct-connect-fee";
 
 export const dynamic = "force-dynamic";
 
@@ -43,7 +44,7 @@ export default async function JobDetail({
   const salary = job.salaryMin !== null || job.salaryMax !== null
     ? `${job.salaryMin?.toLocaleString() ?? "—"} – ${job.salaryMax?.toLocaleString() ?? "—"} ${job.currency}`
     : "Not specified";
-  const promo = await getBlackNovemberPromo();
+  const [promo, baseFeeMinor] = await Promise.all([getBlackNovemberPromo(), getDirectConnectBaseFee()]);
   const quote = quoteConnection({
     seniority: job.experienceLevel,
     location: job.location.includes("KE") ? "KE" : "remote",
@@ -51,6 +52,7 @@ export default async function JobDetail({
     userTier: "free",
     currency: user?.currency ?? "USD",
     promo,
+    baseFeeMinor,
   });
   const paidConnection = user?.role === "seeker"
     ? await prisma.connection.findFirst({
@@ -77,14 +79,13 @@ export default async function JobDetail({
   const canPayByCard = !hasPartialStripeConfig && (process.env.NODE_ENV !== "production" || hasStripeConfig);
   const applicationRequirements = user?.role === "seeker"
     ? getApplicationRequirements({
-        hasVerifiedIdentity: user.kycStatus === "verified",
         hasCompletedBio: hasCompletedBio(user.seeker?.bio),
         hasUploadedCv: Boolean(user.seeker?.resumePath),
         hasPaidConnection: Boolean(paidConnection),
       })
     : [];
   const applicationErrors: Record<string, string> = {
-    "identity-required": "Complete the identity review before applying or using Direct Connect.",
+    "identity-required": "An identity document is not required. Add a sample project, a CV, three skill points, and a paid Direct Connect before you can be awarded this job.",
     "bio-required": "Complete your seeker bio (at least 40 characters) before applying.",
     "cv-required": "Upload your CV in your seeker workspace before applying.",
     "connection-required": "Complete a paid Direct Connect for this job before applying.",
@@ -96,10 +97,12 @@ export default async function JobDetail({
     : null;
 
   return (
-    <div className="grid gap-6 lg:grid-cols-3">
+    <div className="job-detail grid gap-6 lg:grid-cols-3">
       <div className="space-y-4 lg:col-span-2">
-        <h1 className="text-3xl font-semibold">{job.title}</h1>
-        <p className="text-slate-500">
+        <header className="job-detail-hero">
+        <p className="eyebrow-label">{job.status === "open" ? "OPEN ROLE" : "ROLE PREVIEW"}</p>
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight">{job.title}</h1>
+        <p className="mt-2 text-slate-500">
           {job.employer.employer?.companyName}
           {isEmployerVerified(job.employer.kycStatus) ? (
             <>{" "}<VerifiedBadge size="sm" variant="employer" label="Human Resources-verified employer" /></>
@@ -107,16 +110,17 @@ export default async function JobDetail({
           {" "}· {job.location} · {job.jobType} · {job.experienceLevel}
           {canPreview ? ` · ${viewCount.toLocaleString()} views` : ""}
         </p>
-        <div className="flex flex-wrap gap-2">
+        <div className="mt-4 flex flex-wrap gap-2">
           <span className="job-meta-pill">{job.remote}</span>
           <span className="job-meta-pill">{job.jobType}</span>
           <span className="job-meta-pill">{job.experienceLevel}</span>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="mt-3 flex flex-wrap gap-2">
           {jobSkills.map((skill) => (
             <Badge key={skill}>{skill}</Badge>
           ))}
         </div>
+        </header>
         <Card>
           <h2 className="font-semibold">Role details</h2>
           <dl className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -137,7 +141,7 @@ export default async function JobDetail({
             <p className="mt-5 border-t border-slate-200 pt-4 text-sm">
               <span className="text-slate-500">Original listing: </span>
               <a
-                className="font-semibold text-sky-700 underline underline-offset-4 hover:text-sky-900"
+                className="quiet-link font-semibold"
                 href={job.sourceUrl}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -220,18 +224,15 @@ export default async function JobDetail({
                 <div className="mt-3 space-y-3">
                   <p className="text-sm text-slate-500">Meet these requirements to apply:</p>
                   <ul className="list-inside list-disc space-y-1 text-sm text-slate-500">
-                    {applicationRequirements.includes("identity") ? <li>Complete the identity review in your seeker dashboard.</li> : null}
                     {applicationRequirements.includes("bio") ? <li>Complete your bio (at least 40 characters).</li> : null}
                     {applicationRequirements.includes("cv") ? <li>Upload your CV.</li> : null}
                     {applicationRequirements.includes("connection") ? <li>Pay for Direct Connect on this job.</li> : null}
                   </ul>
-                  {applicationRequirements.some((requirement) => requirement === "identity" || requirement === "bio" || requirement === "cv") ? (
-                    <Button href="/seeker">
-                      {applicationRequirements.includes("identity") ? "Open your seeker dashboard" : "Complete your profile"}
-                    </Button>
+                  {applicationRequirements.some((requirement) => requirement === "bio" || requirement === "cv") ? (
+                    <Button href="/seeker">Complete your profile</Button>
                   ) : null}
                   {applicationRequirements.includes("connection") ? (
-                    <a className="inline-flex text-sm font-semibold text-sky-700 underline" href="#direct-connect">
+                    <a className="quiet-link inline-flex text-sm" href="#direct-connect">
                       Go to Direct Connect
                     </a>
                   ) : null}
@@ -240,7 +241,7 @@ export default async function JobDetail({
             </Card>
             <Card>
               <h2 className="font-medium">Direct Connect</h2>
-              <p className="mt-2 text-sm text-slate-400">Unlock employer contact after identity review. The one-time fee is shown before checkout.</p>
+              <p className="mt-2 text-sm text-slate-400">Pay the Direct Connect fee with Paystack. It is recorded only after Paystack confirms the amount, currency, and reference. An identity document is not required.</p>
               <ul className="mt-3 space-y-1 text-sm text-slate-300">
                 {quote.lines.map((line) => (
                   <li key={line.label} className="flex justify-between gap-3">
@@ -255,33 +256,32 @@ export default async function JobDetail({
               </ul>
               <form id="direct-connect" className="mt-4 space-y-2" action="/api/connections" method="post">
                 <input type="hidden" name="jobId" value={job.id} />
-                {user.kycStatus !== "verified" ? (
-                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-                    Complete identity review before paying for a connection.
-                    <Button href="/seeker" className="mt-2">Open verification status</Button>
-                  </div>
-                ) : (
-                <p className="text-xs font-medium text-slate-500">Choose a payment method to continue:</p>
-                )}
+                <p className="text-xs font-medium text-slate-500">Pay the quoted fee with Paystack:</p>
                 <div className="grid gap-2">
-                  {user.kycStatus === "verified" && canPayByCard ? (
+                  <PaymentChoice
+                    method="paystack"
+                    label="Paystack"
+                    detail={`${formatMoney(quote.totalMinor)} · PIN stays on Paystack`}
+                  />
+                  {process.env.NODE_ENV !== "production" && canPayByCard ? (
                     <PaymentChoice
                       method="card"
                       label="Credit or debit card"
-                      detail={hasStripeConfig ? "Secure Stripe Checkout · Visa and Mastercard" : "Local sandbox · no real charge"}
+                      detail={hasStripeConfig ? "Development only · Stripe Checkout" : "Local sandbox · no real charge"}
                     />
                   ) : null}
-                  {user.kycStatus === "verified" && canUseWallet && user.wallet ? (
+                  {process.env.NODE_ENV !== "production" && canUseWallet && user.wallet ? (
                     <PaymentChoice method="wallet" label="Raccoon wallet" detail={`${user.wallet.balance.toLocaleString()} ${user.wallet.currency} available`} />
                   ) : null}
                 </div>
               </form>
+              <form className="mt-3" action="/api/businesses/save" method="post">
+                <input type="hidden" name="employerId" value={job.employerId} />
+                <input type="hidden" name="back" value={`/jobs/${job.slug}`} />
+                <button className="button-ghost min-h-11 w-full rounded-full px-4 text-sm">Save this business</button>
+              </form>
               <p className="mt-2 text-xs text-slate-500">
-                {!canPayByCard
-                  ? "Card checkout is not configured. Only a wallet balance reconciled to its transaction ledger can be used."
-                  : hasStripeConfig
-                    ? "Stripe securely processes card details. Raccoon never receives your full card number."
-                    : "Development uses a local card sandbox only; no real charge is made."}
+                Paystack collects the quoted fee. Enter any PIN on the Paystack page. The connection opens only after the signed Paystack webhook matches the amount, currency, and payment reference.
               </p>
             </Card>
           </>
@@ -304,10 +304,10 @@ function PaymentChoice({ method, label, detail }: { method: string; label: strin
       type="submit"
       name="method"
       value={method}
-      className="flex w-full items-center justify-between gap-4 rounded-xl border border-sky-100 bg-sky-50 px-4 py-3 text-left transition hover:border-sky-300 hover:bg-sky-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600"
+      className="payment-choice"
     >
-      <span className="font-semibold text-sky-900">{label}</span>
-      <span className="text-xs text-sky-700">{detail}</span>
+      <span className="font-semibold">{label}</span>
+      <span>{detail}</span>
     </button>
   );
 }

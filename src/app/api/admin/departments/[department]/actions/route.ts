@@ -118,12 +118,16 @@ export async function POST(
       await prisma.$transaction(async (transaction) => {
         const document = await transaction.kycDocument.findUnique({
           where: { id: documentId },
-          select: { id: true, employerId: true, employer: { select: { userId: true } } },
+          select: { id: true, employerId: true, ownerUserId: true, employer: { select: { userId: true } } },
         });
         if (!document) throw new Error("KYC_DOCUMENT_NOT_FOUND");
+        const ownerUserId = document.ownerUserId ?? document.employer?.userId;
+        if (!ownerUserId) throw new Error("KYC_DOCUMENT_OWNER_NOT_FOUND");
         await transaction.kycDocument.update({ where: { id: document.id }, data: { status } });
         const documents = await transaction.kycDocument.findMany({
-          where: { employerId: document.employerId },
+          where: document.employerId
+            ? { employerId: document.employerId }
+            : { ownerUserId, employerId: null },
           select: { status: true },
         });
         const accountStatus = documents.some((item) => item.status === "rejected")
@@ -131,7 +135,7 @@ export async function POST(
           : documents.length > 0 && documents.every((item) => item.status === "approved")
             ? "verified"
             : "pending";
-        await transaction.user.update({ where: { id: document.employer.userId }, data: { kycStatus: accountStatus } });
+        await transaction.user.update({ where: { id: ownerUserId }, data: { kycStatus: accountStatus } });
         await transaction.auditLog.create({
           data: {
             action: `hr.kyc.${status}`,
@@ -238,7 +242,7 @@ export async function POST(
     if (error instanceof Error && error.message === "Forbidden") {
       return actionResponse(request, department, { error: "You do not have permission for this department action." }, 403);
     }
-    if (error instanceof Error && error.message === "KYC_DOCUMENT_NOT_FOUND") {
+    if (error instanceof Error && ["KYC_DOCUMENT_NOT_FOUND", "KYC_DOCUMENT_OWNER_NOT_FOUND"].includes(error.message)) {
       return actionResponse(request, department, { error: "KYC document not found." }, 404);
     }
     console.error("Could not complete the department action:", error);

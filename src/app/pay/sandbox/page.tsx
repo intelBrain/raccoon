@@ -28,7 +28,7 @@ export default async function SandboxPay({
   if (payment.status === "succeeded") redirect("/seeker?paid=1");
   if (payment.status !== "pending") notFound();
   return (
-    <div className="mx-auto max-w-lg">
+    <div className="pay-page mx-auto max-w-lg">
       <Card>
         <h1 className="text-2xl font-semibold">Sandbox checkout</h1>
         <p className="mt-2 text-sm text-slate-400">

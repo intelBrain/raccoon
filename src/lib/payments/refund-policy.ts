@@ -1,5 +1,12 @@
 export type ProviderRefundStatus = "pending" | "requires_action" | "succeeded" | "failed" | "canceled";
 
+export function matchesFullRefund(
+  refund: { amount: number; currency: string },
+  payment: { amountMinor: number; currency: string },
+) {
+  return refund.amount === payment.amountMinor && refund.currency?.toLowerCase() === payment.currency.toLowerCase();
+}
+
 export function parseProviderRefundStatus(value: unknown): ProviderRefundStatus | null {
   return value === "pending" ||
     value === "requires_action" ||

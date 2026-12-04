@@ -5,8 +5,12 @@ import {
   formatPrice,
   type BlackNovemberPromo,
 } from "@/lib/promo-settings";
-import { SOCIAL_PLATFORMS, type SocialLinks } from "@/lib/social-settings";
-import { BrandSocialIcon } from "@/components/brand-social-icon";
+import { type SocialLinks } from "@/lib/social-settings";
+import { SocialLinksEditor } from "@/components/social-links-editor";
+import { HomepageStatsEditor } from "@/components/homepage-stats-editor";
+import { HomepageHeaderEditor } from "@/components/homepage-header-editor";
+import type { HomepageStatOverrides } from "@/lib/homepage-stats";
+import { DEFAULT_HOMEPAGE_HEADER, type HomepageHeaderOverride } from "@/lib/homepage-header";
 
 function toLocalDateTime(value: string) {
   const date = new Date(value);
@@ -17,21 +21,23 @@ function toLocalDateTime(value: string) {
 export function AdminSiteSettings({
   initialPromo,
   initialSocialLinks,
+  homepageStats,
+  liveHomepageStats,
+  homepageHeader,
 }: {
   initialPromo: BlackNovemberPromo;
   initialSocialLinks: SocialLinks;
+  homepageStats: HomepageStatOverrides;
+  liveHomepageStats: HomepageStatOverrides;
+  homepageHeader: HomepageHeaderOverride;
 }) {
   const [promo, setPromo] = useState(initialPromo);
   const [originalPrice, setOriginalPrice] = useState(formatPrice(initialPromo.originalPriceMinor));
   const [discountedPrice, setDiscountedPrice] = useState(formatPrice(initialPromo.discountedPriceMinor));
   const [expiresAt, setExpiresAt] = useState(toLocalDateTime(initialPromo.expiresAt));
-  const [socialLinks, setSocialLinks] = useState(initialSocialLinks);
   const [promoError, setPromoError] = useState("");
-  const [socialError, setSocialError] = useState("");
   const [promoMessage, setPromoMessage] = useState("");
-  const [socialMessage, setSocialMessage] = useState("");
   const [promoBusy, setPromoBusy] = useState(false);
-  const [socialBusy, setSocialBusy] = useState(false);
 
   async function savePromo(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -70,31 +76,32 @@ export function AdminSiteSettings({
     }
   }
 
-  async function saveSocial(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setSocialBusy(true);
-    setSocialError("");
-    setSocialMessage("");
-    try {
-      const response = await fetch("/api/admin/site-settings", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ socialLinks }),
-        cache: "no-store",
-      });
-      const result = await response.json() as { socialLinks?: SocialLinks; error?: string };
-      if (!response.ok || !result.socialLinks) throw new Error(result.error || "Could not save social links.");
-      setSocialLinks(result.socialLinks);
-      setSocialMessage("Social links saved and published in the site footer.");
-    } catch (error) {
-      setSocialError(error instanceof Error ? error.message : "Could not save social links.");
-    } finally {
-      setSocialBusy(false);
-    }
-  }
-
   return (
-    <section id="platform-site-settings" className="grid gap-5 xl:grid-cols-2" aria-label="Public site settings">
+    <section id="platform-site-settings" className="dashboard-group" aria-label="Public site settings">
+      <h2 className="dashboard-group-title">Site settings</h2>
+      <div className="grid gap-5 xl:grid-cols-2">
+      <div className="surface-card rounded-2xl p-5 xl:col-span-2">
+        <div className="grid gap-8 xl:grid-cols-2">
+          <div>
+            <h2 className="font-semibold">Homepage header</h2>
+            <p className="mt-1 text-sm text-slate-500">
+              The heading at the top of the public homepage. Plain text, up to 120 characters. Leave the text blank to show {DEFAULT_HOMEPAGE_HEADER}. Choose Regular or Italic, a size from Small through Extra large, and Left, Center, or Right.
+            </p>
+            <div className="mt-5">
+              <HomepageHeaderEditor initial={homepageHeader} />
+            </div>
+          </div>
+          <div>
+            <h2 className="font-semibold">Homepage figures</h2>
+            <p className="mt-1 text-sm text-slate-500">
+              Set the numbers for open opportunities, job seekers, and employers. Leave a field blank to use the live database count. The homepage counts up to the saved figure.
+            </p>
+            <div className="mt-5">
+              <HomepageStatsEditor initial={homepageStats} live={liveHomepageStats} />
+            </div>
+          </div>
+        </div>
+      </div>
       <div className="surface-card rounded-2xl p-5">
         <h2 className="font-semibold">Black November promotion</h2>
         <p className="mt-1 text-sm text-slate-500">
@@ -137,27 +144,11 @@ export function AdminSiteSettings({
 
       <div className="surface-card rounded-2xl p-5">
         <h2 className="font-semibold">Raccoon social media</h2>
-        <p className="mt-1 text-sm text-slate-500">Enter a public profile URL or handle. Links are checked against each platform before appearing in the footer.</p>
-        <form className="mt-5 grid gap-4" onSubmit={saveSocial}>
-          {SOCIAL_PLATFORMS.map((platform) => (
-            <label key={platform.id} className="text-sm">
-              <span className="flex items-center gap-2 text-slate-500"><BrandSocialIcon platform={platform.id} className="h-4 w-4" />{platform.label}</span>
-              <input
-                type="text"
-                maxLength={2048}
-                value={socialLinks[platform.id]}
-                onChange={(event) => setSocialLinks({ ...socialLinks, [platform.id]: event.target.value })}
-                placeholder={platform.id === "whatsapp" ? "+15551234567 or https://wa.me/…" : "@raccoon or https://…"}
-                className="theme-input mt-1 w-full rounded-xl border px-3 py-2"
-              />
-            </label>
-          ))}
-          <button type="submit" disabled={socialBusy} className="button-primary min-h-11 rounded-xl px-4 text-sm font-semibold disabled:opacity-60">
-            {socialBusy ? "Saving…" : "Save social links"}
-          </button>
-        </form>
-        {socialMessage ? <p className="mt-3 text-sm text-emerald-700" role="status">{socialMessage}</p> : null}
-        {socialError ? <p className="mt-3 text-sm text-rose-700" role="alert">{socialError}</p> : null}
+        <p className="mt-1 text-sm text-slate-500">Add a public profile URL or handle, or remove one. A removed handle disappears from the footer. Links are checked against each platform before they appear.</p>
+        <div className="mt-5">
+          <SocialLinksEditor initialLinks={initialSocialLinks} />
+        </div>
+      </div>
       </div>
     </section>
   );

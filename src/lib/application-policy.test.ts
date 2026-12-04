@@ -2,19 +2,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { getApplicationRequirements, isApplicationStage } from "./application-policy.ts";
 
-test("application requires reviewed identity, a complete bio, uploaded CV, and a paid job connection", () => {
+test("application requires a complete bio, uploaded CV, and a paid job connection", () => {
   assert.deepEqual(
     getApplicationRequirements({
-      hasVerifiedIdentity: false,
       hasCompletedBio: false,
       hasUploadedCv: false,
       hasPaidConnection: false,
     }),
-    ["identity", "bio", "cv", "connection"],
+    ["bio", "cv", "connection"],
   );
   assert.deepEqual(
     getApplicationRequirements({
-      hasVerifiedIdentity: true,
       hasCompletedBio: true,
       hasUploadedCv: true,
       hasPaidConnection: true,
@@ -23,7 +21,6 @@ test("application requires reviewed identity, a complete bio, uploaded CV, and a
   );
   assert.deepEqual(
     getApplicationRequirements({
-      hasVerifiedIdentity: true,
       hasCompletedBio: true,
       hasUploadedCv: false,
       hasPaidConnection: true,

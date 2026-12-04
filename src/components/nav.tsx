@@ -28,11 +28,12 @@ export async function Nav() {
     <header className="site-header sticky top-0 z-20 backdrop-blur">
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3">
         <Logo />
-        <nav className="hidden items-center gap-5 text-sm text-slate-500 md:flex">
-          <Link href="/jobs">Jobs</Link>
-          <Link href="/pricing">Pricing</Link>
-          {user ? <Link href={home}>Dashboard</Link> : null}
-          {user?.role === "admin" ? <Link href="/admin/departments">Departments</Link> : null}
+        <nav className="site-nav hidden items-center gap-5 text-sm md:flex">
+          <Link className="site-nav-link" href="/jobs">Jobs</Link>
+          <Link className="site-nav-link" href="/projects">Projects</Link>
+          <Link className="site-nav-link" href="/pricing">Pricing</Link>
+          {user ? <Link className="site-nav-link" href={home}>Dashboard</Link> : null}
+          {user?.role === "admin" ? <Link className="site-nav-link" href="/admin/departments">Departments</Link> : null}
         </nav>
         <div className="flex items-center gap-2">
           {user ? (
@@ -68,6 +69,9 @@ export async function Nav() {
                 <p className="nav-menu-label">Explore</p>
                 <Link className="nav-menu-item" href="/jobs">
                   <span>Browse jobs</span><span aria-hidden="true">↗</span>
+                </Link>
+                <Link className="nav-menu-item" href="/projects">
+                  <span>Browse projects</span><span aria-hidden="true">↗</span>
                 </Link>
                 <Link className="nav-menu-item" href="/pricing">
                   <span>Pricing</span><span aria-hidden="true">↗</span>

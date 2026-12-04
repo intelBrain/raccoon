@@ -5,6 +5,7 @@ import { matchScore } from "@/lib/matching";
 import { parseJson } from "@/lib/json";
 import { notify } from "@/lib/notify";
 import { getApplicationRequirements, isApplicationStage } from "@/lib/application-policy";
+import { awardDecision } from "@/lib/award";
 import { hasCompletedBio } from "@/lib/profile-policy";
 import { redirectToPath } from "@/lib/request-origin";
 
@@ -33,7 +34,6 @@ export async function POST(request: NextRequest) {
       select: { id: true },
     });
     const requirements = getApplicationRequirements({
-      hasVerifiedIdentity: user.kycStatus === "verified",
       hasCompletedBio: hasCompletedBio(user.seeker?.bio),
       hasUploadedCv: Boolean(user.seeker?.resumePath),
       hasPaidConnection: Boolean(paidConnection),
@@ -97,6 +97,12 @@ export async function PATCH(request: NextRequest) {
   if (!application) return NextResponse.json({ error: "Application not found." }, { status: 404 });
   if (!isPlatformAdmin(user) && application.job.employerId !== user.id) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  if (input.stage === "hired" && application.stage !== "hired") {
+    const decision = await awardDecision(application.seekerId, { jobId: application.jobId });
+    if (!decision.allowed) {
+      return NextResponse.json({ error: decision.message }, { status: 409 });
+    }
   }
   const updated = await prisma.application.update({
     where: { id: input.id },

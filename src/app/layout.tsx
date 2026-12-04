@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono, JetBrains_Mono, Open_Sans } from "next/font/google";
 import "./globals.css";
 import { Nav } from "@/components/nav";
-import { HelpChat } from "@/components/help-chat";
+import { HelpChatLoader } from "@/components/help-chat-loader";
 import { SiteFooter } from "@/components/site-footer";
+import { ClickTrace } from "@/components/click-trace";
 import { CookieConsent } from "@/components/cookie-consent";
 
 const geistSans = Geist({
@@ -27,8 +28,8 @@ const openSans = Open_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "Raccoon Inc. — Meet your next opportunity",
-  description: "Explore open roles, connect with employers, and manage your hiring journey with Raccoon Inc.",
+  title: "Raccoon — Get real project work done",
+  description: "Get real project work done. Build verified skills and get paid. Post a project, apply in one click, and keep jobs on the same platform.",
   manifest: "/manifest.webmanifest",
   icons: {
     icon: [{ url: "/raccoon-icon.png", type: "image/png", sizes: "512x512" }],
@@ -50,7 +51,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <div className="mx-auto w-full max-w-7xl flex-1 px-4 py-8">{children}</div>
         <SiteFooter />
         <CookieConsent />
-        <HelpChat />
+        <HelpChatLoader />
+        <ClickTrace />
       </body>
     </html>
   );

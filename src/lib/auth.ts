@@ -58,9 +58,10 @@ export async function registerUser(input: {
     user.id,
     "Welcome to Raccoon",
     user.role === "seeker"
-      ? `Hi ${user.name}, your seeker account is ready. Request identity review from Human Resources and complete a paid Direct Connect to earn the green Raccoon Verified checkmark.`
-      : `Hi ${user.name}, your employer account is ready. Human Resources can review your company documents; approved employer accounts show a blue verification checkmark.`,
+      ? `Hi ${user.name}, your seeker account is ready. Add a sample project, three skill points, and a CV, then pay Direct Connect with Paystack to earn the green checkmark. An identity document is not required.`
+      : `Hi ${user.name}, your employer account is ready. Upload a valid company document and the file check verifies the account automatically.`,
     "email",
+    true,
   );
   return user;
 }
@@ -94,20 +95,29 @@ export async function loginUser(email: string, password: string, meta?: { ip?: s
 }
 
 export async function verifyOtp(userId: string, code: string, meta?: { ip?: string; userAgent?: string }) {
-  const challenge = await prisma.otpChallenge.findFirst({
-    where: { userId, consumed: false, expiresAt: { gt: new Date() } },
-    orderBy: { createdAt: "desc" },
+  return prisma.$transaction(async (transaction) => {
+    const challenge = await transaction.otpChallenge.findFirst({
+      where: { userId, channel: "email" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    });
+    if (!challenge || challenge.codeHash !== sha256(code)) throw new Error("Invalid or expired code.");
+    const claimed = await transaction.otpChallenge.updateMany({
+      where: {
+        id: challenge.id, consumed: false, expiresAt: { gt: new Date() },
+        user: { status: "active", deletedAt: null, mfaEnabled: true },
+      },
+      data: { consumed: true },
+    });
+    if (claimed.count !== 1) throw new Error("Invalid or expired code.");
+    const session = await createSession(userId, meta, transaction);
+    const user = await transaction.user.findUniqueOrThrow({ where: { id: userId } });
+    return { session, user };
   });
-  if (!challenge || challenge.codeHash !== sha256(code)) throw new Error("Invalid or expired code.");
-  await prisma.otpChallenge.update({ where: { id: challenge.id }, data: { consumed: true } });
-  const session = await createSession(userId, meta);
-  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
-  return { session, user };
 }
 
-async function createSession(userId: string, meta?: { ip?: string; userAgent?: string }) {
+async function createSession(userId: string, meta?: { ip?: string; userAgent?: string }, client: Prisma.TransactionClient = prisma) {
   const token = randomToken();
-  await prisma.session.create({
+  await client.session.create({
     data: {
       userId,
       tokenHash: sha256(token),
@@ -116,7 +126,7 @@ async function createSession(userId: string, meta?: { ip?: string; userAgent?: s
       expiresAt: new Date(Date.now() + SESSION_MS),
     },
   });
-  await prisma.user.update({ where: { id: userId }, data: { lastLoginAt: new Date() } });
+  await client.user.update({ where: { id: userId }, data: { lastLoginAt: new Date() } });
   return token;
 }
 
@@ -160,6 +170,17 @@ export async function requireUser() {
 
 export function isPlatformAdmin(user: { role: string; department?: string | null } | null) {
   return user?.role === "admin" && !user.department;
+}
+
+export async function requirePlatformAdmin(permission: Permission) {
+  const user = await requireUser();
+  if (!isPlatformAdmin(user)) throw new Error("Forbidden");
+  const attributes = parseJson<Record<string, unknown>>(user.attributes, {});
+  attributes.kycStatus = user.kycStatus;
+  attributes.suspended = user.status !== "active";
+  attributes.department = user.department;
+  if (!can(user.role, permission, attributes)) throw new Error("Forbidden");
+  return user;
 }
 
 export async function requirePermission(permission: Permission) {

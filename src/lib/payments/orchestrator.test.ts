@@ -6,6 +6,10 @@ import {
   startCheckout,
 } from "./orchestrator.ts";
 
+// Never use a developer's real credentials; startCheckout would otherwise reach Stripe.
+process.env.STRIPE_SECRET_KEY = "";
+process.env.STRIPE_WEBHOOK_SECRET = "";
+
 const checkout = {
   amountMinor: 2500,
   currency: "KES",
@@ -30,6 +34,12 @@ test("unconfigured online checkout is explicitly sandbox-only outside production
   assert.equal(result.provider, "stripe_sandbox");
   assert.equal(result.status, "sandbox");
   assert.equal(result.redirectUrl?.startsWith("/pay/sandbox?"), true);
+});
+
+test("incomplete provider setup cannot start checkout even in development", () => {
+  for (const [key, webhook] of [["sk_test_fixture", ""], ["", "whsec_fixture"]]) {
+    assert.throws(() => assertCheckoutEnvironment("development", key, webhook), /requires both/);
+  }
 });
 
 test("Stripe Checkout is restricted to cards and uses server-priced amounts", () => {

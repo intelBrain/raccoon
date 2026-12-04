@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import Script from "next/script";
 import { Field, Card, Button } from "@/components/ui";
 import { PasswordField } from "@/components/password-field";
 import { currentUser } from "@/lib/auth";
@@ -51,11 +52,19 @@ export default async function LoginPage({
             <input type="hidden" name="redirectTo" value={q.redirectTo ?? ""} />
             <Field name="email" label="Email" type="email" autoComplete="username" required />
             <PasswordField />
+            {process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY ? (
+              <>
+                <Script src="https://www.google.com/recaptcha/api.js" async defer />
+                <div className="g-recaptcha" data-sitekey={process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY} />
+              </>
+            ) : (
+              <p className="text-xs leading-5 text-slate-500">Robot checks start when reCAPTCHA keys are configured on the server.</p>
+            )}
             <Button type="submit">Continue</Button>
           </form>
         )}
         <p className="mt-5 border-t border-slate-200 pt-4 text-sm text-slate-500">
-          New to Raccoon? <a className="font-semibold text-emerald-700 hover:text-emerald-800" href="/register">Create an account</a>
+          New to Raccoon? <a className="auth-switch-link" href="/register">Create an account</a>
         </p>
       </Card>
     </div>

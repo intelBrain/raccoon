@@ -7,6 +7,13 @@ if (!datasourceUrl) {
   throw new Error("DATABASE_URL must be configured before using the database.");
 }
 
+// A `next dev` process can keep a Prisma client from before `prisma generate`.
+const cached = globalForPrisma.prisma as (PrismaClient & { project?: { findMany?: unknown } }) | undefined;
+if (cached && typeof cached.project?.findMany !== "function") {
+  void cached.$disconnect();
+  globalForPrisma.prisma = undefined;
+}
+
 export const prisma =
   globalForPrisma.prisma ??
   new PrismaClient({

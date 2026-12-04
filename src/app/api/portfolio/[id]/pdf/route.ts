@@ -1,0 +1,54 @@
+import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/db";
+import { portfolioCardPdf } from "@/lib/portfolio-pdf";
+import { publishedOutcome, validTimeZone } from "@/lib/project-loop";
+import { parseJson } from "@/lib/json";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+function completedLabel(date: Date, timeZone: string) {
+  const formatted = new Intl.DateTimeFormat("en", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone,
+    timeZoneName: "short",
+  }).format(date);
+  return `${formatted} · ${timeZone}`;
+}
+
+export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const item = await prisma.portfolioItem.findUnique({
+    where: { id },
+    select: {
+      title: true,
+      skills: true,
+      outcomeSummary: true,
+      deliverablesSummary: true,
+      verificationRevoked: true,
+      completedAt: true,
+      seeker: { select: { name: true, seeker: { select: { publicProfile: true } } } },
+    },
+  });
+  if (!item || item.verificationRevoked) return NextResponse.json({ error: "Not found." }, { status: 404, headers: { "Cache-Control": "no-store" } });
+  const zone = validTimeZone(request.nextUrl.searchParams.get("zone")) ?? "UTC";
+  const showName = item.seeker.seeker?.publicProfile !== false;
+  const bytes = await portfolioCardPdf({
+    title: item.title,
+    talentName: showName ? item.seeker.name : null,
+    skills: parseJson<string[]>(item.skills, []),
+    outcome: publishedOutcome(item.outcomeSummary, item.deliverablesSummary),
+    completedLabel: completedLabel(item.completedAt, zone),
+  });
+  return new NextResponse(Buffer.from(bytes), {
+    headers: {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": "attachment; filename=\"raccoon-verified-card.pdf\"",
+      "Cache-Control": "no-store",
+    },
+  });
+}

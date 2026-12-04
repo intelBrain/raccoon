@@ -211,7 +211,7 @@ export function LegalContentManager() {
                   </button>
                 </div>
                 {draft.sections.map((section, index) => (
-                  <fieldset key={`${selectedSlug}-section-${index}`} className="grid gap-3 rounded-xl border border-slate-200 p-4">
+                  <fieldset key={`${selectedSlug}-section-${index}`} className="admin-pair grid gap-3 p-4">
                     <legend className="px-1 text-xs font-semibold text-slate-500">Section {index + 1}</legend>
                     <label className="block text-sm">
                       <span className="text-slate-600">Heading</span>
@@ -257,7 +257,7 @@ export function LegalContentManager() {
         </div>
         <form className="mt-5 grid gap-4" onSubmit={publishFaqs}>
           {faqs.map((faq, index) => (
-            <fieldset key={`faq-${index}`} className="grid gap-3 rounded-xl border border-slate-200 p-4 sm:grid-cols-2">
+            <fieldset key={`faq-${index}`} className="admin-pair grid gap-3 p-4 sm:grid-cols-2">
               <legend className="px-1 text-xs font-semibold text-slate-500">Question {index + 1}</legend>
               <label className="block text-sm">
                 <span className="text-slate-600">Question</span>

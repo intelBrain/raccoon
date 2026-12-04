@@ -6,6 +6,7 @@ import { currentUser, isPlatformAdmin } from "@/lib/auth";
 import { matchScore } from "@/lib/matching";
 import { isEmployerVerified } from "@/lib/verification";
 import { VerifiedBadge } from "@/components/verified-badge";
+import { JobSearchField } from "@/components/job-search-field";
 
 export const dynamic = "force-dynamic";
 
@@ -22,13 +23,18 @@ export default async function JobsPage({
     include: { employer: { include: { employer: true } } },
     orderBy: [{ boostedUntil: "desc" }, { createdAt: "desc" }],
   });
-  const q = filters.q?.toLowerCase() ?? "";
+  const q = filters.q?.toLowerCase().trim() ?? "";
   const visible = jobs.filter((job) => {
-    if (q && !`${job.title} ${job.descriptionMd}`.toLowerCase().includes(q)) return false;
+    const company = job.employer.employer?.companyName ?? job.employer.name;
+    const skills = parseJson<string[]>(job.skills, []).join(" ");
+    const haystack = `${job.title} ${job.descriptionMd} ${job.location} ${company} ${skills}`.toLowerCase();
+    if (q && !haystack.includes(q)) return false;
     if (filters.location && !job.location.toLowerCase().includes(filters.location.toLowerCase())) return false;
     if (filters.remote && job.remote !== filters.remote) return false;
     return true;
   });
+  const showingOpenRoles = visible.length === 0 && jobs.length > 0;
+  const listed = showingOpenRoles ? jobs : visible;
   const canSeeAnyViews = isPlatformAdmin(user);
 
   return (
@@ -40,7 +46,7 @@ export default async function JobsPage({
           <p className="mt-2 max-w-2xl text-sm text-slate-500">
             Search opportunities that fit your skills, your ambitions, and the way you want to work.
           </p>
-          <p className="mt-5 text-sm font-medium text-slate-600">{visible.length.toLocaleString()} opportunities to explore</p>
+          <p className="mt-5 text-sm font-medium text-slate-600">{(showingOpenRoles ? jobs.length : visible.length).toLocaleString()} opportunities to explore</p>
         </div>
         <aside className="jobs-heading-aside hidden md:block">
           <span className="eyebrow-label">MAKE IT YOURS</span>
@@ -48,10 +54,10 @@ export default async function JobsPage({
           <p className="mt-2 text-xs leading-5 text-slate-500">Choose your role, location, and work style below.</p>
         </aside>
       </header>
-      <form className="jobs-filter grid gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.8fr)_auto]">
+      <form className="jobs-filter grid gap-3 rounded-2xl border p-3 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.8fr)_auto]">
         <label className="filter-field">
           <span>Role or skill</span>
-          <input name="q" defaultValue={filters.q} placeholder="e.g. product designer" />
+          <JobSearchField initial={filters.q ?? ""} placeholder="e.g. product designer" label="Role or skill" />
         </label>
         <label className="filter-field">
           <span>Location</span>
@@ -72,12 +78,18 @@ export default async function JobsPage({
       </form>
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-lg font-semibold tracking-tight">Recommended opportunities</h2>
-        {user?.role === "employer" ? (
-          <Link className="text-sm font-semibold text-emerald-700 hover:text-emerald-800" href="/employer">Manage your roles →</Link>
-        ) : null}
+        <div className="flex flex-wrap gap-4">
+          <Link className="quiet-link text-sm" href="/projects">Browse projects</Link>
+          {user?.role === "employer" ? <Link className="quiet-link text-sm" href="/employer">Manage your roles</Link> : null}
+        </div>
       </div>
+      {showingOpenRoles ? (
+        <p className="page-note">
+          Nothing matched that search. These are open roles you can explore.
+        </p>
+      ) : null}
       <div className="grid gap-4">
-        {visible.map((job) => {
+        {listed.map((job) => {
           const jobSkills = parseJson<string[]>(job.skills, []);
           const score = user?.role === "seeker" ? matchScore(skills, jobSkills, user.seeker?.resumeText ?? "") : null;
           const canSeeViews = canSeeAnyViews || user?.id === job.employerId;
@@ -122,7 +134,7 @@ export default async function JobsPage({
             </Link>
           );
         })}
-        {visible.length === 0 ? (
+        {listed.length === 0 ? (
           <Card className="py-12 text-center">
             <h2 className="text-lg font-semibold">No roles match this search yet</h2>
             <p className="mt-2 text-sm text-slate-500">Try another title or location, or clear a filter to see more opportunities.</p>

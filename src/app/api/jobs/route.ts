@@ -13,7 +13,7 @@ export async function GET(request: NextRequest) {
   const remote = url.searchParams.get("remote") ?? "";
   const jobs = await prisma.job.findMany({
     where: { status: "open", deletedAt: null },
-    include: { employer: { include: { employer: true } } },
+    include: { employer: { select: { employer: { select: { companyName: true } } } } },
     orderBy: [{ boostedUntil: "desc" }, { createdAt: "desc" }],
   });
   const filtered = jobs.filter((job) => {

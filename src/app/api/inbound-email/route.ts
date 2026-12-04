@@ -70,6 +70,9 @@ export async function POST(request: NextRequest) {
   };
   try {
     body = JSON.parse(rawBody);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json({ error: "Invalid email payload." }, { status: 400 });
+    }
   } catch {
     return NextResponse.json({ error: "Invalid email payload." }, { status: 400 });
   }
@@ -78,6 +81,9 @@ export async function POST(request: NextRequest) {
   const toAddress = normalizeEmail(body.to);
   const fromAddress = normalizeEmail(body.from);
   const department = departmentForInboxAddress(toAddress, emailDomain);
+  const mailbox = !department && toAddress
+    ? await prisma.raccoonMailbox.findUnique({ where: { address: toAddress }, select: { id: true, userId: true } })
+    : null;
   const senderName = typeof body.senderName === "string" ? body.senderName.trim() : "";
   const subject = typeof body.subject === "string" ? body.subject.trim() : "";
   const text = typeof body.text === "string" ? body.text : "";
@@ -85,7 +91,7 @@ export async function POST(request: NextRequest) {
   if (
     !toAddress ||
     !fromAddress ||
-    !department ||
+    (!department && !mailbox) ||
     !subject ||
     subject.length > 200 ||
     senderName.length > 160 ||
@@ -94,6 +100,41 @@ export async function POST(request: NextRequest) {
     !providerMessageId ||
     providerMessageId.length > 200
   ) {
+    return NextResponse.json({ error: "Email payload fields are invalid or the recipient is not a Raccoon inbox." }, { status: 400 });
+  }
+
+  if (mailbox) {
+    const preview = text.trim().slice(0, 2000);
+    try {
+      const duplicate = await prisma.auditLog.findFirst({
+        where: { action: "mailbox.email.received", entityId: mailbox.id, metadata: { contains: providerMessageId } },
+        select: { id: true },
+      });
+      if (duplicate) return NextResponse.json({ received: true, duplicate: true }, { headers: { "Cache-Control": "no-store" } });
+      const message = await prisma.$transaction(async (transaction) => {
+        const received = await transaction.notification.create({
+          data: { userId: mailbox.userId, channel: "email", title: subject, body: preview },
+          select: { id: true },
+        });
+        await transaction.auditLog.create({
+          data: {
+            action: "mailbox.email.received",
+            entity: "RaccoonMailbox",
+            entityId: mailbox.id,
+            userId: mailbox.userId,
+            metadata: JSON.stringify({ providerMessageId }),
+          },
+        });
+        return received;
+      });
+      return NextResponse.json({ received: true, id: message.id }, { status: 201, headers: { "Cache-Control": "no-store" } });
+    } catch (error) {
+      console.error("Could not store mailbox email:", error);
+      return NextResponse.json({ error: "Could not store inbound email." }, { status: 503 });
+    }
+  }
+
+  if (!department) {
     return NextResponse.json({ error: "Email payload fields are invalid or the recipient is not a Raccoon inbox." }, { status: 400 });
   }
 

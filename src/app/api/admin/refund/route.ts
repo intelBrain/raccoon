@@ -3,7 +3,8 @@ import Stripe from "stripe";
 import { requirePermission } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { hasSameOrigin, redirectToPath } from "@/lib/request-origin";
-import { parseProviderRefundStatus, paymentStatusAfterRefund } from "@/lib/payments/refund-policy";
+import { matchesFullRefund, parseProviderRefundStatus, paymentStatusAfterRefund } from "@/lib/payments/refund-policy";
+import { refundConnection } from "@/lib/payments/refund-connection";
 
 function errorResponse(message: string, status: number) {
   return NextResponse.json({ error: message }, { status, headers: { "Cache-Control": "no-store" } });
@@ -60,12 +61,7 @@ export async function POST(request: NextRequest) {
         await transaction.walletLedger.create({
           data: { walletId: wallet.id, amount: payment.amountMinor, kind: "refund", reference: payment.id },
         });
-        if (payment.connectionId) {
-          await transaction.connection.updateMany({
-            where: { id: payment.connectionId, status: { in: ["active", "hired"] } },
-            data: { status: "refunded" },
-          });
-        }
+        await refundConnection(transaction, payment);
         await transaction.auditLog.create({
           data: {
             action: "payment.refund.wallet",
@@ -92,14 +88,6 @@ export async function POST(request: NextRequest) {
   const secretKey = process.env.STRIPE_SECRET_KEY;
   if (!secretKey) return errorResponse("Stripe refunds are not configured.", 503);
 
-  if (payment.status === "succeeded") {
-  const claim = await prisma.payment.updateMany({
-    where: { id: payment.id, status: "succeeded" },
-    data: { status: "refund_pending" },
-  });
-  if (claim.count !== 1) return errorResponse("This payment has already been refunded or is being processed.", 409);
-  }
-
   const stripe = new Stripe(secretKey);
   let refundRequestStarted = false;
   try {
@@ -119,6 +107,13 @@ export async function POST(request: NextRequest) {
     ) {
       throw new Error("The Stripe Checkout session does not match the successful payment record.");
     }
+    if (payment.status === "succeeded") {
+      const claim = await prisma.payment.updateMany({
+        where: { id: payment.id, status: "succeeded" },
+        data: { status: "refund_pending" },
+      });
+      if (claim.count !== 1) return errorResponse("This payment has already been refunded or is being processed.", 409);
+    }
     refundRequestStarted = true;
     const refund = await stripe.refunds.create({
       payment_intent: paymentIntentId,
@@ -127,6 +122,7 @@ export async function POST(request: NextRequest) {
       idempotencyKey: `raccoon-refund-${payment.id}`,
     });
 
+    if (!matchesFullRefund(refund, payment)) throw new Error("The Stripe refund does not match the full payment.");
     const providerStatus = parseProviderRefundStatus(refund.status);
     if (!providerStatus) throw new Error("Stripe returned an unknown refund status.");
     const nextStatus = paymentStatusAfterRefund(providerStatus);
@@ -139,13 +135,9 @@ export async function POST(request: NextRequest) {
         if (updated.count !== 1) {
           const current = await transaction.payment.findUnique({ where: { id: payment.id }, select: { status: true } });
           if (current?.status !== "refunded") throw new Error("The payment refund could not be reconciled.");
+          return;
         }
-        if (payment.connectionId) {
-          await transaction.connection.updateMany({
-            where: { id: payment.connectionId, status: { in: ["active", "hired"] } },
-            data: { status: "refunded" },
-          });
-        }
+        await refundConnection(transaction, payment);
         await transaction.auditLog.create({
           data: {
             action: "payment.refund.stripe",
@@ -189,12 +181,6 @@ export async function POST(request: NextRequest) {
     });
     return redirectToPath("/admin?refund=pending");
   } catch (error) {
-    if (!refundRequestStarted) {
-      await prisma.payment.updateMany({
-        where: { id: payment.id, status: "refund_pending" },
-        data: { status: "succeeded" },
-      });
-    }
     console.error("Could not reconcile Stripe refund:", error);
     return errorResponse(
       refundRequestStarted

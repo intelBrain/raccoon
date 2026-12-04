@@ -10,5 +10,5 @@ export async function POST(request: NextRequest) {
   const enabled = String(form.get("enabled") || "0") === "1";
   await prisma.featureFlag.update({ where: { key }, data: { enabled } });
   await audit("flag.toggle", "FeatureFlag", key, admin.id, { enabled });
-  return redirectToPath("/admin");
+  return redirectToPath("/admin/settings");
 }

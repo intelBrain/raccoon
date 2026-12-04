@@ -55,6 +55,13 @@ export function brandedEmailHtml(title: string, body: string, cta?: { label: str
 </body></html>`;
 }
 
+export function smtpIsConfigured() {
+  const host = process.env.SMTP_HOST?.trim();
+  const user = process.env.SMTP_USER?.trim();
+  const pass = process.env.SMTP_PASS?.trim();
+  return Boolean(host && user && pass);
+}
+
 export async function sendEmail(message: EmailMessage) {
   const recipient = normalizeEmail(message.to);
   if (!recipient) throw new Error("A valid recipient email address is required.");

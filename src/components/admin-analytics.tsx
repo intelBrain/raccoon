@@ -1,5 +1,3 @@
-"use client";
-
 type TrendPoint = {
   date: string;
   label: string;
@@ -14,20 +12,6 @@ type ConnectionBreakdown = { status: string; count: number };
 type EventBreakdown = { name: string; count: number };
 type RevenueBreakdown = { currency: string; amountMinor: number; transactions: number };
 
-type Metrics = {
-  users: number;
-  activeToday: number;
-  activeMonth: number;
-  jobs: number;
-  openJobs: number;
-  jobViews: number;
-  applicationTotal: number;
-  payments: number;
-  successfulPayments: number;
-  eventTypes: number;
-  trackedEvents: number;
-};
-
 type ChartData = {
   trend: TrendPoint[];
   applications: Breakdown[];
@@ -39,159 +23,15 @@ type ChartData = {
   successfulPayments: number;
 };
 
-type AccountExportRow = {
-  id: string;
-  name: string;
-  email: string;
-  role: string;
-  department: string;
-  status: string;
-  kycStatus: string;
-  walletBalance: number;
-  walletCurrency: string;
-  createdAt: string;
-  lastLoginAt: string;
-};
-type FlagExportRow = { id: string; key: string; enabled: boolean; payload: string };
-type AuditExportRow = {
-  id: string;
-  action: string;
-  entity: string;
-  entityId: string;
-  userId: string;
-  ip: string;
-  metadata: string;
-  createdAt: string;
-};
-type PaymentExportRow = {
-  id: string;
-  provider: string;
-  providerRef: string;
-  method: string;
-  status: string;
-  reviewStatus: string;
-  amountMinor: number;
-  currency: string;
-  userId: string;
-  createdAt: string;
-};
-
-export function AdminAnalytics(props: {
-  metrics: Metrics;
-  generatedAt: string;
-  accounts: AccountExportRow[];
-  flags: FlagExportRow[];
-  audits: AuditExportRow[];
-  payments: PaymentExportRow[];
-} & ChartData) {
-  function downloadWorkbook() {
-    const sheets: { name: string; rows: (string | number | boolean)[][] }[] = [
-      {
-        name: "Operations overview",
-        rows: [
-          ["Raccoon platform operations", "Value"],
-          ["Report generated", new Intl.DateTimeFormat("en", {
-            weekday: "long",
-            year: "numeric",
-            month: "long",
-            day: "numeric",
-            hour: "numeric",
-            minute: "2-digit",
-            timeZoneName: "short",
-          }).format(new Date(props.generatedAt))],
-          ["Total users", props.metrics.users],
-          ["Active users today", props.metrics.activeToday],
-          ["Active users in last 30 days", props.metrics.activeMonth],
-          ["Total jobs", props.metrics.jobs],
-          ["Open jobs", props.metrics.openJobs],
-          ["Total job views", props.metrics.jobViews],
-          ["Applications", props.metrics.applicationTotal],
-          ["Payment transactions", props.metrics.payments],
-          ["Successful payments", props.metrics.successfulPayments],
-          ["Tracked event types", props.metrics.eventTypes],
-          ["Tracked events, all time", props.metrics.trackedEvents],
-        ],
-      },
-      {
-        name: "Marketplace growth",
-        rows: [["Date", "Signups", "Jobs posted", "Applications", "Activity events"], ...props.trend.map((row) => [row.date, row.signups, row.jobs, row.applications, row.activity])],
-      },
-      { name: "Application pipeline", rows: [["Pipeline stage", "Applications"], ...props.applications.map((row) => [row.stage, row.count])] },
-      { name: "Connections", rows: [["Connection status", "Connections"], ...props.connections.map((row) => [row.status, row.count])] },
-      { name: "Activity, 14 days", rows: [["Event", "Count"], ...props.events.map((row) => [row.name, row.count])] },
-      { name: "All tracked events", rows: [["Event", "Count"], ...props.allEvents.map((row) => [row.name, row.count])] },
-      {
-        name: "Revenue by currency",
-        rows: [["Currency", "Net amount (minor units; excludes refunded payments)", "Successful transactions"], ...props.revenue.map((row) => [row.currency, row.amountMinor, row.transactions])],
-      },
-      {
-        name: "User accounts",
-        rows: [
-          ["User ID", "Name", "Email", "Role", "Department", "Status", "KYC status", "Wallet balance", "Wallet currency", "Created at", "Last login"],
-          ...props.accounts.map((row) => [row.id, row.name, row.email, row.role, row.department, row.status, row.kycStatus, row.walletBalance, row.walletCurrency, row.createdAt, row.lastLoginAt]),
-        ],
-      },
-      {
-        name: "Feature flags",
-        rows: [["Flag ID", "Key", "Enabled", "Payload"], ...props.flags.map((row) => [row.id, row.key, row.enabled, row.payload])],
-      },
-      {
-        name: "Recent payment snapshot",
-        rows: [
-          ["Transaction ID", "Provider reference", "Provider", "Method", "Payment status", "Review status", "Amount (minor units)", "Currency", "User ID", "Created at"],
-          ...props.payments.map((row) => [row.id, row.providerRef, row.provider, row.method, row.status, row.reviewStatus, row.amountMinor, row.currency, row.userId, row.createdAt]),
-        ],
-      },
-      {
-        name: "Recent audit activity",
-        rows: [
-          ["Audit ID", "Action", "Entity", "Entity ID", "Actor user ID", "IP address", "Metadata", "Created at"],
-          ...props.audits.map((row) => [row.id, row.action, row.entity, row.entityId, row.userId, row.ip, row.metadata, row.createdAt]),
-        ],
-      },
-    ];
-
-    const escapeXml = (value: string) =>
-      value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&apos;");
-    const worksheets = sheets.map(({ name, rows }) => {
-      const body = rows.map((row, rowIndex) => {
-        const cells = row.map((value, cellIndex) => {
-          const numeric = typeof value === "number";
-          const boolean = typeof value === "boolean";
-          const style = rowIndex === 0
-            ? ' ss:StyleID="Header"'
-            : row[0] === "Report generated" && cellIndex === 1
-              ? ' ss:StyleID="Timestamp"'
-              : "";
-          const type = numeric ? "Number" : boolean ? "Boolean" : "String";
-          const serialized = numeric
-            ? value
-            : boolean
-              ? value ? "1" : "0"
-              : escapeXml(String(value));
-          return `<Cell${style}><Data ss:Type="${type}">${serialized}</Data></Cell>`;
-        }).join("");
-        return `<Row>${cells}</Row>`;
-      }).join("");
-      return `<Worksheet ss:Name="${escapeXml(name)}"><Table>${body}</Table></Worksheet>`;
-    }).join("");
-    const workbook = `<?xml version="1.0" encoding="UTF-8"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Styles><Style ss:ID="Header"><Font ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#0F766E" ss:Pattern="Solid"/></Style><Style ss:ID="Timestamp"><Font ss:FontName="Consolas"/></Style></Styles>${worksheets}</Workbook>`;
-    const url = URL.createObjectURL(new Blob([workbook], { type: "application/vnd.ms-excel;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `raccoon-operations-${new Date().toISOString().slice(0, 10)}.xls`;
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-
+export function AdminAnalytics() {
   return (
     <>
-      <button type="button" className="admin-action-button" onClick={() => window.print()}>
+      <a className="admin-action-button" href="/api/reports/operations?format=pdf" download>
         <DownloadIcon /> Export PDF
-      </button>
-      <button type="button" className="admin-action-button" onClick={downloadWorkbook}>
+      </a>
+      <a className="admin-action-button" href="/api/reports/operations?format=xlsx" download>
         <SheetIcon /> Export Excel
-      </button>
+      </a>
     </>
   );
 }
@@ -222,7 +62,7 @@ export function AdminAnalyticsCharts({
     <section aria-label="Platform analytics charts" className="grid gap-5 xl:grid-cols-2">
       <div className="surface-card analytics-card">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <ChartHeading title="Marketplace growth" subtitle="Daily activity · trailing 14 days" />
+          <ChartHeading title="Marketplace growth" subtitle="Daily activity · last 14 UTC calendar days" />
           <span className="chart-period-badge">14-day view</span>
         </div>
         <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-500">
@@ -337,8 +177,8 @@ export function AdminAnalyticsCharts({
             <p className="mt-3 text-center text-xs text-slate-500">{successfulPayments.toLocaleString()} successful of {paymentCount.toLocaleString()} payments</p>
           </div>
         </div>
-        <div className="mt-6 border-t border-slate-100 pt-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Gross revenue by currency</p>
+        <div className="admin-divider mt-6 pt-4">
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Successful payments by currency</p>
           <div className="mt-3 flex flex-wrap gap-2">
             {revenue.map((item) => <span key={item.currency} className="revenue-chip">{item.currency} {(item.amountMinor / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span className="font-normal text-slate-500">· {item.transactions} payments</span></span>)}
             {revenue.length === 0 ? <p className="text-sm text-slate-500">Revenue appears after successful payments.</p> : null}

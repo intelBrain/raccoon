@@ -1,0 +1,271 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { CopyLinkControl } from "@/components/portfolio-share";
+import { LocalizedTimestamp } from "@/components/localized-timestamp";
+import { ProjectMoney } from "@/components/project-money";
+import { ProjectStage } from "@/components/project-stage";
+import { SkillGraph } from "@/components/skill-graph";
+import { TalentFilters } from "@/components/talent-filters";
+import { currentUser } from "@/lib/auth";
+import { awardFromProfile, paidConnectFor } from "@/lib/award";
+import { prisma } from "@/lib/db";
+import { parseJson } from "@/lib/json";
+import {
+  asEscrowStatus,
+  asProjectStatus,
+  matchReason,
+  matchingSkillNames,
+  matchesVerifiedSkill,
+  nextProjectAction,
+  paystackIsConfigured,
+  savedTimeZone,
+  similarCompletedCount,
+  verifiedSkillGraph,
+} from "@/lib/project-loop";
+import { Badge, Button, Card } from "@/components/ui";
+import { VerifiedPortfolio } from "@/components/verified-portfolio";
+
+export const dynamic = "force-dynamic";
+
+export default async function ProjectPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{ error?: string; applied?: string; posted?: string; cancelled?: string; invited?: string; inviteAccepted?: string; skill?: string; sort?: string; payment?: string; notice?: string; saved?: string }>;
+}) {
+  const [{ slug }, query] = await Promise.all([params, searchParams]);
+  const project = await prisma.project.findUnique({
+    where: { slug },
+    include: {
+      employer: { include: { employer: true } },
+      applications: {
+        include: { seeker: { include: { portfolioItems: { orderBy: { completedAt: "desc" } }, seeker: { select: { headline: true, skills: true, resumePath: true, skillFitJson: true, projectsJson: true } } } } },
+      },
+      escrow: true,
+      portfolioItem: { select: { id: true, verificationRevoked: true } },
+    },
+  });
+  if (!project) notFound();
+  const user = await currentUser();
+  const skills = parseJson<string[]>(project.skills, []);
+  const company = project.employer.employer?.companyName ?? project.employer.name;
+  const isEmployer = user?.id === project.employerId;
+  const mine = user ? project.applications.find((item) => item.seekerId === user.id) : undefined;
+  const invited = mine?.status === "invited";
+  const applied = Boolean(mine && !invited);
+  const status = asProjectStatus(project.status);
+  const zone = savedTimeZone(user?.attributes);
+  const viewer = isEmployer ? "employer" : user?.role === "seeker" ? "seeker" : "visitor";
+  const action = nextProjectAction({
+    status,
+    viewer,
+    applied,
+    invitePending: Boolean(invited),
+    applicantCount: project.applications.length,
+    viewerMarked: isEmployer ? project.employerCompletedAt !== null : project.seekerCompletedAt !== null,
+    otherMarked: isEmployer ? project.seekerCompletedAt !== null : project.employerCompletedAt !== null,
+    escrowStatus: project.escrow ? asEscrowStatus(project.escrow.status) : null,
+    paymentConfigured: paystackIsConfigured(process.env.PAYSTACK_SECRET_KEY),
+  });
+  const past = user && isEmployer && status === "open"
+    ? await prisma.project.findMany({
+        where: {
+          employerId: user.id,
+          status: "completed",
+          acceptedSeekerId: { not: null },
+          escrow: { status: "released" },
+          portfolioItem: { isNot: null },
+        },
+        select: { acceptedSeeker: { select: { id: true, name: true } } },
+      })
+    : [];
+  const invitedOrApplied = new Set(project.applications.map((item) => item.seekerId));
+  const talent = new Map<string, string>();
+  for (const row of past) {
+    const person = row.acceptedSeeker;
+    if (!person || invitedOrApplied.has(person.id) || person.id === user?.id) continue;
+    talent.set(person.id, person.name);
+  }
+  const paidRows = isEmployer
+    ? await prisma.connection.findMany({
+        where: {
+          projectId: project.id,
+          seekerId: { in: project.applications.map((item) => item.seekerId) },
+          paidAt: { not: null },
+          status: { in: ["active", "hired"] },
+        },
+        select: { seekerId: true },
+      })
+    : [];
+  const paidIds = new Set(paidRows.map((row) => row.seekerId));
+  const viewerPaid = user?.role === "seeker" ? await paidConnectFor(user.id, { projectId: project.id }) : false;
+  const viewerAward = user?.role === "seeker" ? awardFromProfile(user.seeker, viewerPaid, user.kycStatus) : null;
+  const savedBusiness = user?.role === "seeker"
+    ? await prisma.savedBusiness.findUnique({ where: { seekerId_employerId: { seekerId: user.id, employerId: project.employerId } }, select: { id: true } })
+    : null;
+  const rankedApplicants = [...project.applications].map((application) => {
+    const theirSkills = parseJson<string[]>(application.seeker.seeker?.skills ?? "[]", []);
+    const overlap = matchingSkillNames(skills, theirSkills);
+    const countedCards = application.seeker.portfolioItems.filter((item) => !item.verificationRevoked);
+    const verified = countedCards.map((item) => parseJson<string[]>(item.skills, []));
+    const similar = similarCompletedCount(verified, overlap);
+    const verifiedWork = countedCards.map((item) => ({
+      skills: parseJson<string[]>(item.skills, []),
+      completed: true,
+      released: true,
+      revoked: item.verificationRevoked,
+    }));
+    const award = awardFromProfile(application.seeker.seeker, paidIds.has(application.seekerId), application.seeker.kycStatus);
+    return { application, theirSkills, overlap, similar, reason: matchReason(overlap, similar), verifiedWork, award, graph: verifiedSkillGraph(verifiedWork) };
+  }).filter((item) => matchesVerifiedSkill(item.verifiedWork, query.skill ?? "")).sort((left, right) => {
+    if (query.sort === "projects") {
+      const count = right.verifiedWork.length - left.verifiedWork.length;
+      if (count !== 0) return count;
+    }
+    if (right.overlap.length !== left.overlap.length) return right.overlap.length - left.overlap.length;
+    if (right.similar !== left.similar) return right.similar - left.similar;
+    return right.application.createdAt.getTime() - left.application.createdAt.getTime();
+  });
+
+  return (
+    <div className="grid gap-4">
+      <ProjectStage status={status} action={action} />
+      <header className="grid gap-2">
+        <h1 className="text-3xl font-semibold tracking-tight">{project.title}</h1>
+        <p className="text-sm text-slate-600">{company}</p>
+      </header>
+      {query.error ? <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{query.error.slice(0, 300)}</p> : null}
+      {query.posted ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Posted. Share this project. Waiting for applicants.</p> : null}
+      {query.applied ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Application sent. Waiting for the business to accept someone.</p> : null}
+      {query.invited ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Invitation sent. They still need to accept it. You accept them and pay before the workspace opens.</p> : null}
+      {query.inviteAccepted ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Invitation accepted. Waiting for the business to accept you and pay.</p> : null}
+      {query.cancelled ? <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">Project cancelled. Pay was not released and no portfolio item was added.</p> : null}
+      {query.payment === "unconfigured" ? <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">Direct Connect payment is not configured. Nothing was marked paid.</p> : null}
+      {query.notice ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{query.notice.slice(0, 300)}</p> : null}
+      {query.saved ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Business saved. It is listed on your seeker dashboard.</p> : null}
+      <Card className="grid gap-4">
+        <div>
+          <h2 className="text-sm font-semibold text-slate-500">Skills</h2>
+          <div className="mt-2 flex flex-wrap gap-2">{skills.map((skill) => <Badge key={skill}>{skill}</Badge>)}</div>
+        </div>
+        <div className="grid gap-1 text-sm">
+          <p><span className="font-semibold">Timeline.</span> {project.timeline}</p>
+          {project.deadlineAt ? (
+            <p>
+              <span className="font-semibold">Deadline.</span>{" "}
+              <LocalizedTimestamp dateTime={project.deadlineAt.toISOString()} timeZone={zone} deadline />
+            </p>
+          ) : null}
+          <p><span className="font-semibold">Budget.</span> <ProjectMoney amountMinor={project.budgetMinor} currency={project.currency} /></p>
+        </div>
+        {user?.role === "seeker" && status === "open" && invited ? (
+          <form action={`/api/projects/${project.slug}/invite/accept`} method="post">
+            <button className="button-primary min-h-11 w-full rounded-xl px-4 text-sm font-semibold sm:w-auto">Accept invitation</button>
+          </form>
+        ) : null}
+        {user?.role === "seeker" && status === "open" && !mine ? (
+          <form action={`/api/projects/${project.slug}/apply`} method="post">
+            <button className="button-primary min-h-11 w-full rounded-xl px-4 text-sm font-semibold sm:w-auto">Apply</button>
+          </form>
+        ) : null}
+        {user?.role === "seeker" && applied && status === "open" ? <p className="text-sm text-slate-600">You applied. The business accepts one person, then pays.</p> : null}
+        {user?.role === "seeker" && (applied || invited) ? (
+          <div className="grid gap-2 rounded-xl border border-slate-200 p-3">
+            <p className="text-sm text-slate-700">To be awarded this project you need a sample project, a CV, three skill points, and a paid Direct Connect for this project.</p>
+            {viewerAward && !viewerAward.allowed ? <p className="text-sm text-amber-900">{viewerAward.message}</p> : null}
+            {viewerPaid ? <p className="text-sm text-emerald-800">Direct Connect is paid for this project.</p> : (
+              <form action={`/api/projects/${project.slug}/connect`} method="post">
+                <button className="button-primary min-h-11 w-full rounded-xl px-4 text-sm font-semibold sm:w-auto">Pay Direct Connect</button>
+              </form>
+            )}
+          </div>
+        ) : null}
+        {user?.role === "seeker" ? (
+          <form action="/api/businesses/save" method="post">
+            <input type="hidden" name="employerId" value={project.employerId} />
+            <input type="hidden" name="back" value={`/projects/${project.slug}`} />
+            {savedBusiness ? <input type="hidden" name="remove" value="1" /> : null}
+            <button className="button-ghost min-h-11 w-full rounded-full px-4 text-sm sm:w-auto">{savedBusiness ? "Remove saved business" : "Save this business"}</button>
+          </form>
+        ) : null}
+        {!user && status === "open" ? <Button href="/login" className="w-full sm:w-auto">Apply</Button> : null}
+        <div>
+          <h2 className="text-sm font-semibold text-slate-500">Outcome</h2>
+          <p className="mt-1 whitespace-pre-wrap text-sm text-slate-800">{project.deliverables}</p>
+        </div>
+      </Card>
+      {isEmployer && status === "open" ? (
+        <Card className="grid gap-3">
+          <h2 className="text-lg font-semibold">Share this project</h2>
+          <p className="text-sm text-slate-600">Waiting for applicants. Send this link to talent.</p>
+          <CopyLinkControl path={`/projects/${project.slug}`} label="Share this project" />
+        </Card>
+      ) : null}
+      {project.acceptedSeekerId && user && (isEmployer || user.id === project.acceptedSeekerId) ? (
+        <Button href={`/projects/${project.slug}/workspace`} className="w-full sm:w-auto">Open workspace</Button>
+      ) : null}
+      {status === "completed" && project.portfolioItem && !project.portfolioItem.verificationRevoked ? (
+        <Button href={`/portfolio/${project.portfolioItem.id}`} className="w-full sm:w-auto">Open verified card</Button>
+      ) : null}
+      {isEmployer && status === "completed" && project.acceptedSeekerId ? (
+        <Button href={`/projects/new?rehire=${project.acceptedSeekerId}&from=${project.slug}`} variant="ghost" className="w-full sm:w-auto">Invite again</Button>
+      ) : null}
+      {isEmployer && status !== "completed" && status !== "cancelled" ? (
+        <form action={`/api/projects/${project.slug}/cancel`} method="post">
+          <button className="button-ghost min-h-11 w-full rounded-full px-4 text-sm sm:w-auto">Cancel project. This does not release pay.</button>
+        </form>
+      ) : null}
+      {isEmployer ? (
+        <Card className="grid gap-4">
+          <h2 className="text-lg font-semibold">Applicants</h2>
+          <TalentFilters action={`/projects/${project.slug}`} skill={query.skill} sort={query.sort} />
+          {rankedApplicants.length === 0 ? <p className="text-sm text-slate-600">{project.applications.length ? "No applicants match that verified skill." : "No applications yet."}</p> : null}
+          {rankedApplicants.map(({ application, theirSkills, reason, award, graph }) => {
+            const accepted = project.acceptedSeekerId === application.seekerId;
+            const waiting = application.status === "invited";
+            return (
+              <article key={application.id} className="grid gap-2 border-t border-slate-200 pt-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-semibold"><Link className="hover:text-emerald-800" href={`/talent/${application.seekerId}`}>{application.seeker.name}</Link></p>
+                    <p className="text-sm text-slate-500">{application.seeker.seeker?.headline || "Talent"}</p>
+                    <p className="text-xs font-medium text-emerald-800">{reason}</p>
+                  </div>
+                  {status === "open" && !waiting && award.allowed ? (
+                    <form action={`/api/projects/${project.slug}/accept`} method="post">
+                      <input type="hidden" name="seekerId" value={application.seekerId} />
+                      <button className="button-primary min-h-11 rounded-xl px-4 text-sm font-semibold">Accept</button>
+                    </form>
+                  ) : status === "open" && !waiting ? (
+                    <p className="text-sm text-amber-900">{award.message}</p>
+                  ) : (
+                    <p className="text-sm text-slate-600">{waiting ? "Invited. Waiting for them to accept." : accepted ? "Accepted" : "Not selected"}</p>
+                  )}
+                </div>
+                {theirSkills.length ? <p className="text-xs text-slate-600">Profile skills, not verified: {theirSkills.join(", ")}</p> : null}
+                {graph.length ? <SkillGraph skills={graph.slice(0, 4)} /> : <p className="text-xs text-slate-500">No verified skills yet.</p>}
+                <VerifiedPortfolio items={application.seeker.portfolioItems.filter((item) => !item.verificationRevoked)} timeZone={zone} empty="No verified projects yet." />
+              </article>
+            );
+          })}
+        </Card>
+      ) : null}
+      {isEmployer && status === "open" ? (
+        <Card className="grid gap-3">
+          <h2 className="text-lg font-semibold">Invite someone you have worked with</h2>
+          <p className="text-sm text-slate-600">An invitation does not skip payment. They accept, you accept, then you pay before the workspace opens.</p>
+          {talent.size === 0 ? <p className="text-sm text-slate-600">You can invite talent after a completed project whose payment was released.</p> : null}
+          {[...talent.entries()].slice(0, 12).map(([id, name]) => (
+            <form key={id} action={`/api/projects/${project.slug}/invite`} method="post" className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm font-medium">{name}</span>
+              <input type="hidden" name="seekerId" value={id} />
+              <button className="button-ghost min-h-11 rounded-full px-4 text-sm">Invite</button>
+            </form>
+          ))}
+        </Card>
+      ) : null}
+      <p className="text-sm"><Link className="quiet-link" href="/projects">All open projects</Link></p>
+    </div>
+  );
+}

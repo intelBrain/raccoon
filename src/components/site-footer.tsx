@@ -12,7 +12,7 @@ export async function SiteFooter() {
   const [socialLinks, faqs] = await Promise.all([getSocialLinks(), getPublishedSiteFaqs()]);
 
   return (
-    <footer className="border-t border-slate-200 bg-white/70 dark:border-white/10 dark:bg-slate-950/30">
+    <footer className="site-footer">
       <div className="mx-auto w-full max-w-7xl px-4 py-9 text-sm text-slate-500">
         <section className="border-b border-slate-200 pb-6 dark:border-white/10" aria-labelledby="footer-faq-title">
           <details className="footer-faq-disclosure">
@@ -37,13 +37,15 @@ export async function SiteFooter() {
             <Link href="/" aria-label="Raccoon home" className="inline-flex rounded-lg bg-white p-1">
               <Image src="/raccoon-logo.png" alt="" width={881} height={245} className="h-auto w-36" />
             </Link>
-            <p>Raccoon Inc. · Made in London</p>
+            <p className="made-in-london">
+              Raccoon Inc. · Made in London<img src="/uk-flag.svg" width={20} height={10} alt="United Kingdom" className="uk-flag" style={{ width: 20, height: 10 }} />
+            </p>
             <address className="not-italic">International House, 50 Essex Street, London, UK</address>
             <div className="space-y-1">
               <p className="text-xs font-bold uppercase tracking-[0.16em] text-slate-700 dark:text-slate-300">Contact us</p>
-              <p>Information: <a className="font-medium transition hover:text-sky-700" href={`mailto:${contacts.information}`}>{contacts.information}</a></p>
-              <p>Service: <a className="font-medium transition hover:text-sky-700" href={`mailto:${contacts.service}`}>{contacts.service}</a></p>
-              <p>Support: <a className="font-medium transition hover:text-sky-700" href={`mailto:${contacts.support}`}>{contacts.support}</a></p>
+              <p>Information: <a className="footer-link" href={`mailto:${contacts.information}`}>{contacts.information}</a></p>
+              <p>Service: <a className="footer-link" href={`mailto:${contacts.service}`}>{contacts.service}</a></p>
+              <p>Support: <a className="footer-link" href={`mailto:${contacts.support}`}>{contacts.support}</a></p>
             </div>
           </div>
           <div>
@@ -52,7 +54,7 @@ export async function SiteFooter() {
               {LEGAL_DOCUMENTS.map((item) => (
                 <Link
                   key={item.slug}
-                  className="w-fit rounded-md underline decoration-slate-300 underline-offset-4 transition hover:text-sky-700 hover:decoration-sky-500 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-600"
+                  className="footer-link"
                   href={item.href}
                 >
                   {item.label}
@@ -74,7 +76,7 @@ export async function SiteFooter() {
                   href={href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-sky-300 hover:text-sky-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 dark:border-white/10 dark:bg-slate-900 dark:text-slate-200"
+                  className="footer-chip"
                 >
                   <BrandSocialIcon platform={platform.id} className="h-4 w-4" />
                   {platform.label} <span aria-hidden="true">↗</span>

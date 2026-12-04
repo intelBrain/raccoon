@@ -28,6 +28,7 @@ model User {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
   deletedAt      DateTime?
+  adminVerificationNote String?
 
   sessions       Session[]
   otps           OtpChallenge[]
@@ -39,6 +40,7 @@ model User {
   connectionsTo   Connection[] @relation("EmployerConnections")
   jobs           Job[]
   notifications  Notification[]
+  mailboxes      RaccoonMailbox[]
   auditLogs      AuditLog[]
   events         AnalyticsEvent[]
   savedJobs      SavedJob[]
@@ -50,6 +52,22 @@ model User {
   employerInvites EmployerInvite[] @relation("EmployerInvitesCreated")
   departmentLoginEmailsCreated DepartmentLoginIdentity[] @relation("DepartmentLoginEmailCreator")
   departmentLoginEmail DepartmentLoginIdentity? @relation("DepartmentLoginEmailAccount")
+  kycDocuments   KycDocument[]
+  projectsPosted Project[] @relation("EmployerProjects")
+  projectsAccepted Project[] @relation("AcceptedProjects")
+  projectApplications ProjectApplication[]
+  projectMessages ProjectMessage[]
+  projectFiles ProjectFile[]
+  projectEscrows ProjectEscrow[]
+  portfolioItems PortfolioItem[]
+  projectReviewsAuthored ProjectReview[] @relation("ProjectReviewAuthor")
+  projectReviewsAbout ProjectReview[] @relation("ProjectReviewSubject")
+  milestoneUpdates ProjectMilestoneUpdate[]
+  savedBusinesses SavedBusiness[] @relation("TalentSavedBusinesses")
+  savedByTalent SavedBusiness[] @relation("BusinessSavedByTalent")
+  disputesOpened Dispute[] @relation("DisputeOpener")
+  disputesResolved Dispute[] @relation("DisputeResolver")
+  escrowsReleased ProjectEscrow[] @relation("EscrowReleasedByAdmin")
 }
 
 model Session {
@@ -82,6 +100,8 @@ model SeekerProfile {
   skills             String  @default("[]")
   experienceJson     String  @default("[]")
   educationJson      String  @default("[]")
+  skillFitJson       String  @default("[]")
+  projectsJson       String  @default("[]")
   portfolioLinks     String  @default("[]")
   resumeText         String?
   resumeSummary      String?
@@ -118,14 +138,21 @@ model EmployerProfile {
 }
 
 model KycDocument {
-  id         String   @id @default(cuid())
-  employerId String
-  kind       String
-  filename   String
-  status     String   @default("pending")
-  notes      String?
-  createdAt  DateTime @default(now())
-  employer   EmployerProfile @relation(fields: [employerId], references: [id], onDelete: Cascade)
+  id          String   @id @default(cuid())
+  employerId  String?
+  ownerUserId String?
+  kind        String
+  filename    String
+  storagePath String?
+  mimeType    String?
+  sizeBytes   Int?
+  status      String   @default("pending")
+  notes       String?
+  createdAt   DateTime @default(now())
+  employer    EmployerProfile? @relation(fields: [employerId], references: [id], onDelete: Cascade)
+  owner       User?    @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+
+  @@index([ownerUserId, createdAt])
 }
 
 model Job {
@@ -214,6 +241,7 @@ model Connection {
   seekerId      String
   employerId    String
   jobId         String?
+  projectId     String?
   status        String   @default("pending_payment")
   feeMinor      Int
   currency      String
@@ -224,7 +252,11 @@ model Connection {
   seeker        User     @relation("SeekerConnections", fields: [seekerId], references: [id])
   employer      User     @relation("EmployerConnections", fields: [employerId], references: [id])
   job           Job?     @relation(fields: [jobId], references: [id])
+  project       Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
   payment       Payment?
+
+  @@index([seekerId, projectId])
+  @@index([projectId])
 }
 
 model Wallet {
@@ -261,6 +293,7 @@ model Payment {
   metadataJson    String   @default("{}")
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+  opsResolvedAt   DateTime?
   user            User     @relation(fields: [userId], references: [id])
   connection      Connection? @relation(fields: [connectionId], references: [id])
 }
@@ -331,6 +364,9 @@ model AuditLog {
   metadata   String   @default("{}")
   createdAt  DateTime @default(now())
   user       User?    @relation(fields: [userId], references: [id])
+
+  @@index([createdAt])
+  @@index([action, createdAt])
 }
 
 model EmployerInvite {
@@ -385,6 +421,19 @@ model Review {
   subject    User     @relation("ReviewSubject", fields: [subjectId], references: [id])
 }
 
+model RaccoonMailbox {
+  id         String    @id @default(cuid())
+  userId     String
+  address    String    @unique
+  kind       String
+  purpose    String    @default("business_identity")
+  verifiedAt DateTime?
+  createdAt  DateTime  @default(now())
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, kind])
+}
+
 model FeatureFlag {
   id      String  @id @default(cuid())
   key     String  @unique
@@ -397,4 +446,206 @@ model CoverLetterTemplate {
   userId  String
   name    String
   body    String
+}
+
+model Project {
+  id                  String    @id @default(cuid())
+  employerId          String
+  title               String
+  slug                String    @unique
+  deliverables        String
+  skills              String    @default("[]")
+  timeline            String
+  budgetMinor         Int
+  currency            String
+  deadlineAt          DateTime?
+  status              String    @default("open")
+  acceptedSeekerId    String?
+  employerCompletedAt DateTime?
+  seekerCompletedAt   DateTime?
+  employerOutcomeNote String?
+  seekerOutcomeNote   String?
+  completedAt         DateTime?
+  cancelledAt         DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  employer            User      @relation("EmployerProjects", fields: [employerId], references: [id], onDelete: Restrict)
+  acceptedSeeker      User?     @relation("AcceptedProjects", fields: [acceptedSeekerId], references: [id], onDelete: SetNull)
+  applications        ProjectApplication[]
+  messages            ProjectMessage[]
+  files               ProjectFile[]
+  escrow              ProjectEscrow?
+  portfolioItem       PortfolioItem?
+  milestones          ProjectMilestone[]
+  reviews             ProjectReview[]
+  connections         Connection[]
+  disputes            Dispute[]
+
+  @@index([employerId, createdAt])
+  @@index([status, createdAt])
+  @@index([acceptedSeekerId])
+}
+
+model ProjectApplication {
+  id        String    @id @default(cuid())
+  projectId String
+  seekerId  String
+  status    String    @default("applied")
+  invitedAt DateTime?
+  createdAt DateTime  @default(now())
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  seeker    User     @relation(fields: [seekerId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, seekerId])
+  @@index([seekerId, createdAt])
+}
+
+model ProjectMessage {
+  id        String   @id @default(cuid())
+  projectId String
+  authorId  String
+  body      String
+  createdAt DateTime @default(now())
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  author    User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+}
+
+model ProjectFile {
+  id           String   @id @default(cuid())
+  projectId    String
+  uploadedById String
+  filename     String
+  storagePath  String
+  mimeType     String
+  sizeBytes    Int
+  createdAt    DateTime @default(now())
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  uploadedBy   User     @relation(fields: [uploadedById], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+}
+
+model ProjectEscrow {
+  id                  String    @id @default(cuid())
+  projectId           String    @unique
+  employerId          String
+  provider            String    @default("paystack")
+  status              String    @default("awaiting_payment")
+  amountMinor         Int
+  currency            String
+  providerRef         String?   @unique
+  providerConfirmedAt DateTime?
+  releasedAt          DateTime?
+  idempotencyKey      String    @unique
+  metadataJson        String    @default("{}")
+  releaseSource       String?
+  adminReleasedById   String?
+  opsResolvedAt       DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  project             Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  employer            User      @relation(fields: [employerId], references: [id], onDelete: Restrict)
+  adminReleasedBy     User?     @relation("EscrowReleasedByAdmin", fields: [adminReleasedById], references: [id], onDelete: SetNull)
+
+  @@index([employerId, createdAt])
+}
+
+model PortfolioItem {
+  id                  String   @id @default(cuid())
+  seekerId            String
+  projectId           String   @unique
+  title               String
+  skills              String   @default("[]")
+  deliverablesSummary String
+  outcomeSummary      String   @default("")
+  verificationRevoked Boolean  @default(false)
+  completedAt         DateTime
+  createdAt           DateTime @default(now())
+  seeker              User     @relation(fields: [seekerId], references: [id], onDelete: Cascade)
+  project             Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([seekerId, completedAt])
+  @@index([completedAt])
+}
+
+model ProjectMilestone {
+  id        String   @id @default(cuid())
+  projectId String
+  title     String
+  position  Int
+  status    String   @default("pending")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  updates   ProjectMilestoneUpdate[]
+
+  @@index([projectId, position])
+}
+
+model ProjectMilestoneUpdate {
+  id          String   @id @default(cuid())
+  milestoneId String
+  actorId     String
+  title       String
+  status      String
+  createdAt   DateTime @default(now())
+  milestone   ProjectMilestone @relation(fields: [milestoneId], references: [id], onDelete: Cascade)
+  actor       User     @relation(fields: [actorId], references: [id], onDelete: Cascade)
+
+  @@index([milestoneId, createdAt])
+}
+
+model ProjectReview {
+  id             String   @id @default(cuid())
+  projectId      String
+  authorId       String
+  subjectId      String
+  authorRole     String
+  outcomeQuality Int
+  communication  Int
+  reliability    Int
+  comment        String   @default("")
+  moderated      Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  author         User     @relation("ProjectReviewAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  subject        User     @relation("ProjectReviewSubject", fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, authorId])
+  @@index([subjectId, createdAt])
+}
+
+model SavedBusiness {
+  id         String   @id @default(cuid())
+  seekerId   String
+  employerId String
+  createdAt  DateTime @default(now())
+  seeker     User     @relation("TalentSavedBusinesses", fields: [seekerId], references: [id], onDelete: Cascade)
+  employer   User     @relation("BusinessSavedByTalent", fields: [employerId], references: [id], onDelete: Cascade)
+
+  @@unique([seekerId, employerId])
+  @@index([seekerId, createdAt])
+}
+
+model Dispute {
+  id                 String    @id @default(cuid())
+  projectId          String
+  openedById         String
+  reason             String
+  status             String    @default("open")
+  resolution         String?
+  partialAmountMinor Int?
+  partialCurrency    String?
+  alsoRelease        Boolean   @default(false)
+  resolvedById       String?
+  resolvedAt         DateTime?
+  createdAt          DateTime  @default(now())
+  project            Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  openedBy           User      @relation("DisputeOpener", fields: [openedById], references: [id], onDelete: Restrict)
+  resolvedBy         User?     @relation("DisputeResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([projectId, createdAt])
 }

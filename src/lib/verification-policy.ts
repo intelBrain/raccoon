@@ -1,12 +1,17 @@
-export function isEligibleForSeekerVerification(kycStatus: string, hasPaidConnection: boolean) {
-  return kycStatus === "verified" && hasPaidConnection;
+export function isEligibleForSeekerVerification(input: {
+  hasSampleProject: boolean;
+  hasCv: boolean;
+  hasSkillFit: boolean;
+  hasPaidConnection: boolean;
+}) {
+  return input.hasSampleProject && input.hasCv && input.hasSkillFit && input.hasPaidConnection;
 }
 
 export function isSeekerVerified(
   seeker?: { verifiedAt?: Date | null } | null,
-  kycStatus?: string | null,
+  _kycStatus?: string | null,
 ) {
-  return kycStatus === "verified" && Boolean(seeker?.verifiedAt);
+  return Boolean(seeker?.verifiedAt);
 }
 
 export function isEmployerVerified(kycStatus?: string | null) {

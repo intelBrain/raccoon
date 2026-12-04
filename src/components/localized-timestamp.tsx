@@ -12,24 +12,30 @@ const FORMAT_OPTIONS: Intl.DateTimeFormatOptions = {
   timeZoneName: "short",
 };
 
-function formatTimestamp(dateTime: string, timeZone?: string) {
-  return new Intl.DateTimeFormat("en", {
+function formatTimestamp(dateTime: string, timeZone: string, deadline: boolean) {
+  const formatted = new Intl.DateTimeFormat("en", {
     ...FORMAT_OPTIONS,
-    ...(timeZone ? { timeZone } : {}),
+    timeZone,
   }).format(new Date(dateTime));
+  if (!deadline) return formatted;
+  return `${formatted} · ${timeZone}`;
 }
 
 export function LocalizedTimestamp({
   dateTime,
   className,
+  timeZone,
+  deadline = false,
 }: {
   dateTime: string;
   className?: string;
+  timeZone?: string | null;
+  deadline?: boolean;
 }) {
   const label = useSyncExternalStore(
     () => () => {},
-    () => formatTimestamp(dateTime, Intl.DateTimeFormat().resolvedOptions().timeZone),
-    () => formatTimestamp(dateTime, "UTC"),
+    () => formatTimestamp(dateTime, timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone, deadline),
+    () => formatTimestamp(dateTime, timeZone || "UTC", deadline),
   );
 
   return (

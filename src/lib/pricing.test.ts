@@ -21,6 +21,19 @@ test("pro tier is cheaper than free", () => {
   assert.ok(pro.totalMinor >= 500);
 });
 
+test("the configured base fee is used as the basis for the quote", () => {
+  const quote = quoteConnection({
+    seniority: "mid",
+    location: "remote",
+    demand: "medium",
+    userTier: "free",
+    currency: "USD",
+    baseFeeMinor: 4500,
+  });
+  assert.equal(quote.base, 4500);
+  assert.equal(quote.totalMinor, 4500);
+});
+
 test("executive roles cost more than intern", () => {
   const intern = quoteConnection({
     seniority: "intern",

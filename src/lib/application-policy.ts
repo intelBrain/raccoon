@@ -1,4 +1,4 @@
-export type ApplicationRequirement = "identity" | "bio" | "cv" | "connection";
+export type ApplicationRequirement = "bio" | "cv" | "connection";
 
 export const APPLICATION_STAGES = [
   "applied",
@@ -19,13 +19,11 @@ export function isApplicationStage(value: unknown): value is ApplicationStage {
 }
 
 export function getApplicationRequirements(input: {
-  hasVerifiedIdentity: boolean;
   hasCompletedBio: boolean;
   hasUploadedCv: boolean;
   hasPaidConnection: boolean;
 }): ApplicationRequirement[] {
   return [
-    ...(!input.hasVerifiedIdentity ? ["identity" as const] : []),
     ...(!input.hasCompletedBio ? ["bio" as const] : []),
     ...(!input.hasUploadedCv ? ["cv" as const] : []),
     ...(!input.hasPaidConnection ? ["connection" as const] : []),

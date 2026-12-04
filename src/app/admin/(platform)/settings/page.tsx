@@ -1,0 +1,183 @@
+import Link from "next/link";
+import { AdminFlash, ConfirmPost } from "@/components/admin-ui";
+import { AdminSiteSettings } from "@/components/admin-site-settings";
+import { DirectConnectFeeSettings } from "@/components/direct-connect-fee-settings";
+import { GuideEditor } from "@/components/guide-editor";
+import { Card } from "@/components/ui";
+import {
+  getCommissionBps,
+  getNotificationTemplates,
+  getPayoutCurrencies,
+} from "@/lib/admin-actions";
+import { oneParam, parseCommissionBps, parsePayoutCurrencies, safeFlash } from "@/lib/admin-control";
+import { prisma } from "@/lib/db";
+import { getDirectConnectBaseFee } from "@/lib/direct-connect-fee";
+import { smtpIsConfigured } from "@/lib/email";
+import { getGuidePairs } from "@/lib/guide-store";
+import { getHomepageHeaderOverride } from "@/lib/homepage-header-store";
+import { getHomepageStatOverrides } from "@/lib/homepage-stats-store";
+import { getBlackNovemberPromo } from "@/lib/promo";
+import { getSocialLinks } from "@/lib/social";
+
+export const dynamic = "force-dynamic";
+
+export default async function PlatformSettingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const query = await searchParams;
+  const confirm = oneParam(query.confirm);
+  const [
+    commission,
+    currencies,
+    templates,
+    promo,
+    socialLinks,
+    directConnectFee,
+    flags,
+    homepageStats,
+    homepageHeader,
+    guidePairs,
+    liveOpenJobs,
+    liveSeekers,
+    liveEmployers,
+  ] = await Promise.all([
+    getCommissionBps(),
+    getPayoutCurrencies(),
+    getNotificationTemplates(),
+    getBlackNovemberPromo(),
+    getSocialLinks(),
+    getDirectConnectBaseFee(),
+    prisma.featureFlag.findMany({ select: { id: true, key: true, enabled: true }, orderBy: { key: "asc" } }),
+    getHomepageStatOverrides(),
+    getHomepageHeaderOverride(),
+    getGuidePairs(),
+    prisma.job.count({ where: { status: "open", deletedAt: null } }),
+    prisma.user.count({ where: { role: "seeker", status: "active", deletedAt: null } }),
+    prisma.user.count({ where: { role: "employer", status: "active", deletedAt: null } }),
+  ]);
+  let draftBps: number | null = null;
+  let commissionError = "";
+  if (confirm === "commission") {
+    try {
+      draftBps = parseCommissionBps(oneParam(query.draftBps));
+    } catch (error) {
+      commissionError = error instanceof Error ? error.message : "Enter a whole number from 0 to 2000.";
+    }
+  }
+  let draftCodes: string[] | null = null;
+  let currencyError = "";
+  if (confirm === "currencies") {
+    try {
+      draftCodes = parsePayoutCurrencies(oneParam(query.draftCodes));
+    } catch (error) {
+      currencyError = error instanceof Error ? error.message : "Enter 3-letter currency codes.";
+    }
+  }
+  const mailReady = smtpIsConfigured();
+
+  return (
+    <div className="admin-page">
+      <header className="admin-page-head">
+        <h1>Platform settings</h1>
+        <p>Commission, payout currencies, notification text, and the existing site editors.</p>
+      </header>
+      <AdminFlash notice={safeFlash(oneParam(query.notice))} error={safeFlash(oneParam(query.error) || commissionError || currencyError)} />
+      <section className="admin-panel">
+        <h2>Commission</h2>
+        <p className="admin-note">Stored in basis points. The default is 0. The range is 0 to 2000. 100 basis points is 1%. Saving does not move a payment.</p>
+        <p>Current: {commission} basis points</p>
+        {confirm === "commission" && draftBps !== null ? (
+          <ConfirmPost
+            fields={{ action: "settings-commission", basisPoints: String(draftBps), returnTo: "/admin/settings" }}
+            consequence={`This sets the platform commission to ${draftBps} basis points. No payment is moved.`}
+            submitLabel="Save commission"
+            cancelHref="/admin/settings"
+          />
+        ) : (
+          <form className="admin-filters" method="get">
+            <input type="hidden" name="confirm" value="commission" />
+            <label>Basis points<input name="draftBps" defaultValue={oneParam(query.draftBps) || String(commission)} inputMode="numeric" /></label>
+            <button type="submit">Review commission</button>
+          </form>
+        )}
+      </section>
+      <section className="admin-panel">
+        <h2>Payout currencies</h2>
+        <p className="admin-note">A short allow-list of 3-letter codes. Rates are not stored and currencies are not converted.</p>
+        <p>{currencies.length ? currencies.join(", ") : "None enabled."}</p>
+        {confirm === "currencies" && draftCodes ? (
+          <ConfirmPost
+            fields={{ action: "settings-currencies", codes: draftCodes.join(","), returnTo: "/admin/settings" }}
+            consequence={draftCodes.length
+              ? `This enables payout currencies ${draftCodes.join(", ")}. No exchange rates are saved.`
+              : "This clears the payout currency allow-list. No exchange rates are saved."}
+            submitLabel="Save currencies"
+            cancelHref="/admin/settings"
+          />
+        ) : (
+          <form className="admin-filters" method="get">
+            <input type="hidden" name="confirm" value="currencies" />
+            <label>Codes<input name="draftCodes" defaultValue={oneParam(query.draftCodes) || currencies.join(", ")} placeholder="USD, KES, GBP" /></label>
+            <button type="submit">Review currencies</button>
+          </form>
+        )}
+      </section>
+      <section className="admin-panel">
+        <h2>Notification templates</h2>
+        <p className="admin-note">{mailReady
+          ? "SMTP is configured. These templates are sent only when a notice is dispatched."
+          : "SMTP is not configured, so these templates are stored and are not sent."}</p>
+        <form action="/api/admin/control" method="post" className="admin-stack">
+          <input type="hidden" name="action" value="settings-templates" />
+          <input type="hidden" name="confirm" value="yes" />
+          <input type="hidden" name="returnTo" value="/admin/settings" />
+          {templates.map((template) => (
+            <fieldset key={template.key} className="admin-template">
+              <legend>{template.label}</legend>
+              <label>Subject<input name={`subject_${template.key}`} required maxLength={120} defaultValue={template.subject} /></label>
+              <label>Body<textarea name={`body_${template.key}`} required maxLength={2000} rows={4} defaultValue={template.body} /></label>
+            </fieldset>
+          ))}
+          <p className="admin-note">Saving replaces the stored subject and body. Placeholders such as {"{{name}}"}, {"{{project}}"}, and {"{{reason}}"} are filled when a notice is sent. Nothing is emailed by saving this form.</p>
+          <button type="submit">Save templates</button>
+        </form>
+      </section>
+      <section className="admin-panel">
+        <h2>Direct Connect fee</h2>
+        <DirectConnectFeeSettings initialFeeMinor={directConnectFee} />
+      </section>
+      <section className="admin-panel">
+        <h2>Feature flags</h2>
+        <ul className="admin-list">
+          {flags.map((flag) => (
+            <li key={flag.id}>
+              <span>{flag.key}</span>
+              <form action="/api/admin/flags" method="post">
+                <input type="hidden" name="key" value={flag.key} />
+                <input type="hidden" name="enabled" value={flag.enabled ? "0" : "1"} />
+                <button type="submit">{flag.enabled ? "On · Disable" : "Off · Enable"}</button>
+              </form>
+            </li>
+          ))}
+          {flags.length === 0 ? <li>No feature flags yet.</li> : null}
+        </ul>
+      </section>
+      <section className="admin-panel" id="raccoon-guide">
+        <h2>Raccoon guide</h2>
+        <Card>
+          <GuideEditor initial={guidePairs} />
+        </Card>
+      </section>
+      <AdminSiteSettings
+        initialPromo={promo}
+        initialSocialLinks={socialLinks}
+        homepageStats={homepageStats}
+        liveHomepageStats={{ openOpportunities: liveOpenJobs, jobSeekers: liveSeekers, employers: liveEmployers }}
+        homepageHeader={homepageHeader}
+      />
+      <p className="admin-note"><Link href="/admin/departments">Department workspaces</Link> stay separate from this control panel.</p>
+    </div>
+  );
+}

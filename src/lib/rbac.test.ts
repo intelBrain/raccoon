@@ -50,6 +50,28 @@ test("suspension and blocking both revoke department permissions", () => {
   assert.equal(can("admin", "admins:create", { department: "it", suspended: true }), false);
 });
 
+test("only platform and human resources admins can edit the raccoon guide", () => {
+  assert.equal(can("admin", "guide:edit"), true);
+  assert.equal(can("admin", "guide:edit", { department: "" }), true);
+  assert.equal(can("admin", "guide:edit", { department: "human-resources" }), true);
+  assert.equal(can("admin", "guide:edit", { department: "it" }), false);
+  assert.equal(can("admin", "guide:edit", { department: "finance" }), false);
+  assert.equal(can("admin", "guide:edit", { department: "legal" }), false);
+  assert.equal(can("admin", "guide:edit", { department: "accounting" }), false);
+  assert.equal(can("seeker", "guide:edit"), false);
+  assert.equal(can("employer", "guide:edit"), false);
+});
+
+test("platform, HR, and IT admins can manage social handles", () => {
+  assert.equal(can("admin", "site:social"), true);
+  assert.equal(can("admin", "site:social", { department: "human-resources" }), true);
+  assert.equal(can("admin", "site:social", { department: "it" }), true);
+  assert.equal(can("admin", "site:social", { department: "finance" }), false);
+  assert.equal(can("admin", "site:social", { department: "legal" }), false);
+  assert.equal(can("admin", "site:social", { department: "accounting" }), false);
+  assert.equal(can("seeker", "site:social"), false);
+});
+
 test("platform admins can access every department and scoped admins cannot access another department", () => {
   for (const department of ["finance", "human-resources", "legal", "accounting", "it"]) {
     assert.equal(can("admin", "departments:workspace"), true);

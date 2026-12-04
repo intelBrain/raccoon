@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import Stripe from "stripe";
 import { fulfillStripeCheckoutPayment } from "@/lib/connections";
 import { prisma } from "@/lib/db";
-import { parseProviderRefundStatus, paymentStatusAfterRefund } from "@/lib/payments/refund-policy";
+import { matchesFullRefund, parseProviderRefundStatus, paymentStatusAfterRefund } from "@/lib/payments/refund-policy";
+import { refundConnection } from "@/lib/payments/refund-connection";
 import { verifyStripeWebhookEvent } from "@/lib/payments/webhook-verification";
 
 export async function POST(request: NextRequest, context: { params: Promise<{ provider: string }> }) {
@@ -38,13 +39,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pr
     if (!paymentId) return NextResponse.json({ received: true });
     const payment = await prisma.payment.findFirst({
       where: { id: paymentId, provider: "stripe", status: "refund_pending" },
-      select: { id: true, connectionId: true, amountMinor: true, currency: true },
+      select: { id: true, userId: true, connectionId: true, amountMinor: true, currency: true },
     });
-    if (
-      !payment ||
-      refund.amount !== payment.amountMinor ||
-      refund.currency?.toLowerCase() !== payment.currency.toLowerCase()
-    ) {
+    if (!payment || !matchesFullRefund(refund, payment)) {
       return NextResponse.json({ received: true });
     }
 
@@ -58,12 +55,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pr
           data: { status: nextStatus },
         });
         if (updated.count !== 1) return;
-        if (nextStatus === "refunded" && payment.connectionId) {
-          await transaction.connection.updateMany({
-            where: { id: payment.connectionId, status: { in: ["active", "hired"] } },
-            data: { status: "refunded" },
-          });
-        }
+        if (nextStatus === "refunded") await refundConnection(transaction, payment);
         await transaction.auditLog.create({
           data: {
             action: nextStatus === "refunded" ? "payment.refund.stripe" : "payment.refund.failed",

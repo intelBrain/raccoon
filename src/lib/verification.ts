@@ -1,5 +1,7 @@
 import { prisma } from "./db";
-import { notify } from "./notify";
+import { parseJson } from "./json";
+import { notifyPaymentEvent } from "./notify";
+import { hasSampleProject, hasSkillFit } from "./profile-policy";
 import { isEligibleForSeekerVerification } from "./verification-policy";
 
 export { isAccountVerified, isSeekerVerified } from "./verification-policy";
@@ -18,7 +20,7 @@ export async function hasPaidApplication(userId: string) {
   return Boolean(paid);
 }
 
-/** Green badge when a seeker has HR-verified identity and a paid connection. */
+/** Green badge when a seeker has a sample project, a CV, three skill points, and a paid Direct Connect. */
 export async function refreshSeekerVerification(userId: string) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
@@ -28,8 +30,15 @@ export async function refreshSeekerVerification(userId: string) {
     return { verified: false as const, newlyVerified: false as const };
   }
 
+  const projects = parseJson<{ title?: string; summary?: string }[]>(user.seeker.projectsJson, []);
+  const sample = projects.find((item) => hasSampleProject(item.title, item.summary));
   const paid = await hasPaidApplication(userId);
-  const shouldVerify = isEligibleForSeekerVerification(user.kycStatus, paid);
+  const shouldVerify = isEligibleForSeekerVerification({
+    hasSampleProject: Boolean(sample),
+    hasCv: Boolean(user.seeker.resumePath),
+    hasSkillFit: hasSkillFit(parseJson<string[]>(user.seeker.skillFitJson, [])),
+    hasPaidConnection: paid,
+  });
   const wasVerified = Boolean(user.seeker.verifiedAt);
 
   if (shouldVerify && !wasVerified) {
@@ -37,11 +46,10 @@ export async function refreshSeekerVerification(userId: string) {
       where: { userId },
       data: { verifiedAt: new Date() },
     });
-    await notify(
+    await notifyPaymentEvent(
       userId,
       "You’re Raccoon Verified",
-      "Congratulations — your profile now shows a green verification checkmark. Human Resources reviewed your identity and you’ve paid to connect with an employer.",
-      "email",
+      "Your profile now shows a green checkmark. You have a sample project, a CV, three skill points, and a paid Direct Connect.",
     );
     return { verified: true as const, newlyVerified: true as const };
   }

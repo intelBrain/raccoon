@@ -11,6 +11,8 @@ import {
   summarizeResumeWithOpenAI,
 } from "@/lib/resume";
 import { completenessScore, parseJson } from "@/lib/json";
+import { hasSkillFit } from "@/lib/profile-policy";
+import { refreshSeekerVerification } from "@/lib/verification";
 import { redirectToPath } from "@/lib/request-origin";
 
 export const runtime = "nodejs";
@@ -22,15 +24,19 @@ export async function POST(request: NextRequest) {
 
   let newStorageName: string | undefined;
   let savedToProfile = false;
+  let summaryError: string | undefined;
   try {
     const form = await request.formData();
-    if (form.get("aiConsent") !== "yes") throw new Error("Please consent to OpenAI processing your CV text to generate the employer-facing summary.");
+    const aiConsent = form.get("aiConsent") === "yes";
     const file = form.get("resume");
     if (!(file instanceof File) || file.size === 0) throw new Error("Choose a CV file to upload.");
     if (file.size > MAX_RESUME_SIZE) throw new Error("CV files must be 5 MB or smaller.");
     const type = resumeFileType(file.name);
     if (!type) throw new Error("Upload a PDF or DOCX file.");
-    if (file.type && file.type !== type.mimeType && file.type !== "application/octet-stream") {
+    const reported = file.type.toLowerCase();
+    const pdfType = reported === "application/pdf" || reported === "application/x-pdf";
+    const docxType = reported === type.mimeType;
+    if (reported && reported !== "application/octet-stream" && !(type.extension === ".pdf" ? pdfType : docxType)) {
       throw new Error("The selected file type does not match its extension.");
     }
 
@@ -43,13 +49,22 @@ export async function POST(request: NextRequest) {
     }
 
     const resumeText = await extractResumeText(buffer, type);
-    const resumeSummary = await summarizeResumeWithOpenAI(resumeText);
+    let resumeSummary: string | null = null;
+    if (aiConsent) {
+      try {
+        resumeSummary = await summarizeResumeWithOpenAI(resumeText);
+      } catch (error) {
+        summaryError = error instanceof Error ? error.message : "The employer-facing summary could not be generated.";
+        console.error("Could not generate the consented CV summary:", error);
+      }
+    }
     const saved = await saveResume(buffer, type.extension);
     newStorageName = saved.storageName;
     const previousResume = await prisma.seekerProfile.findUnique({
       where: { userId: user.id },
-      select: { resumePath: true, headline: true, bio: true, skills: true, salaryMin: true, locations: true },
+      select: { resumePath: true, headline: true, bio: true, skills: true, salaryMin: true, locations: true, skillFitJson: true, projectsJson: true },
     });
+    const projects = parseJson<{ title?: string }[]>(previousResume?.projectsJson, []);
     const completeness = completenessScore({
       headline: previousResume?.headline,
       bio: previousResume?.bio,
@@ -57,6 +72,8 @@ export async function POST(request: NextRequest) {
       resumeText,
       salaryMin: previousResume?.salaryMin,
       locations: parseJson<string[]>(previousResume?.locations, []),
+      skillFit: hasSkillFit(parseJson<string[]>(previousResume?.skillFitJson, [])),
+      project: projects.some((project) => project?.title),
     });
 
     await prisma.seekerProfile.upsert({
@@ -81,11 +98,28 @@ export async function POST(request: NextRequest) {
     });
     savedToProfile = true;
     try {
+      await prisma.auditLog.create({
+        data: {
+          action: "cv.file.accepted",
+          entity: "SeekerProfile",
+          entityId: user.id,
+          userId: user.id,
+          metadata: JSON.stringify({ bytes: file.size, extension: type.extension, textExtracted: true }),
+        },
+      });
+    } catch (auditError) {
+      console.error("Could not record CV acceptance:", auditError);
+    }
+    try {
       await removeResume(previousResume?.resumePath);
     } catch (error) {
       console.error("Failed to remove replaced CV file", error);
     }
-    return redirectToPath("/seeker?cv=uploaded");
+    await refreshSeekerVerification(user.id);
+    const outcome = summaryError || (aiConsent && !resumeSummary)
+      ? "uploaded-no-summary"
+      : resumeSummary ? "uploaded-summary" : "uploaded";
+    return redirectToPath(`/seeker?cv=${outcome}`);
   } catch (error) {
     if (newStorageName && !savedToProfile) await removeResume(newStorageName);
     const message = error instanceof Error ? error.message : "CV upload failed. Please try again.";

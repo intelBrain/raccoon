@@ -30,8 +30,8 @@ const sections: LegalSection[] = [
     title: "Green — job seekers",
     content: (
       <p>
-        Green is shown to a job seeker after Human Resources has marked the seeker&apos;s identity review as
-        verified and the seeker has a paid Direct Connect recorded for an active or hired connection.
+        Green is shown to a job seeker who has a sample project with a title and summary, a CV on file,
+        three skill points, and a paid Direct Connect. An identity document is not required.
         The checkmark reflects those recorded steps only. It does not certify qualifications, work
         authorization, experience, or suitability for a role.
       </p>

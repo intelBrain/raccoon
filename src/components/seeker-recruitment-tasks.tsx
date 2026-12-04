@@ -19,10 +19,10 @@ export function SeekerRecruitmentTasks({ tasks }: { tasks: Array<RecruitmentTask
         const canRespond = task.status === "assigned" || task.status === "revision_requested";
         const isSignoff = task.kind === "contract" || task.kind === "code_of_conduct";
         return (
-          <article key={task.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <article key={task.id} className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-sky-700">{KIND_LABELS[task.kind] ?? task.kind.replaceAll("_", " ")}</p>
+                <p className="feature-index">{KIND_LABELS[task.kind] ?? task.kind.replaceAll("_", " ")}</p>
                 <h3 className="mt-1 font-semibold">{task.title}</h3>
                 <p className="mt-1 text-xs text-slate-500">{task.jobTitle}</p>
               </div>
@@ -31,9 +31,9 @@ export function SeekerRecruitmentTasks({ tasks }: { tasks: Array<RecruitmentTask
               </span>
             </div>
             <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-slate-600">{task.instructions}</p>
-            {task.filename ? <a className="mt-3 inline-flex text-sm font-semibold text-sky-800 underline" href={`/api/recruitment/tasks/${task.id}/file`}>Open interview / task file · {task.filename}</a> : null}
-            {task.responseText && !canRespond ? <p className="mt-3 whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-sm text-slate-600">{task.responseText}</p> : null}
-            {task.responseFilename ? <a className="mt-2 block text-sm font-semibold text-sky-800 underline" href={`/api/recruitment/tasks/${task.id}/file?purpose=response`}>View submitted document · {task.responseFilename}</a> : null}
+            {task.filename ? <a className="quiet-link mt-3 inline-flex text-sm" href={`/api/recruitment/tasks/${task.id}/file`}>Open interview / task file · {task.filename}</a> : null}
+            {task.responseText && !canRespond ? <p className="inset-note mt-3 whitespace-pre-wrap p-3 text-sm">{task.responseText}</p> : null}
+            {task.responseFilename ? <a className="quiet-link mt-2 block text-sm" href={`/api/recruitment/tasks/${task.id}/file?purpose=response`}>View submitted document · {task.responseFilename}</a> : null}
             {task.signedAt ? <p className="mt-2 text-xs text-slate-500">Signed by {task.signedName} on {new Date(task.signedAt).toLocaleString()}</p> : null}
             {task.score !== null ? <p className="mt-3 font-semibold text-slate-800">Performance score: {task.score}/100</p> : null}
             {task.feedback ? <p className="mt-1 whitespace-pre-wrap text-sm text-slate-600">{task.feedback}</p> : null}

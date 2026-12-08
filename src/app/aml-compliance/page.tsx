@@ -36,7 +36,7 @@ const sections: LegalSection[] = [
     content: (
       <p>
         Card checkout is processed by Stripe only when account credentials and signed webhook verification
-        are configured. Direct Connect fees are collected by Paystack and are accepted only by the signed Paystack webhook. Binance Pay is not offered. Non-production sandbox checkout
+        are configured. Direct Connect is the fee that unlocks the next step, and it is accepted only when the payment matches the amount, currency, and reference. Binance Pay is not offered. Non-production sandbox checkout
         simulates a payment and must not be used as proof of a real transaction. Do not send funds to an
         account or wallet based on an unverified message claiming to represent Raccoon.
       </p>

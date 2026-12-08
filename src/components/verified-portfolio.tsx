@@ -1,7 +1,7 @@
-import Link from "next/link";
 import { LocalizedTimestamp } from "@/components/localized-timestamp";
+import { OutcomeCard } from "@/components/outcome-card";
 import { parseJson } from "@/lib/json";
-import { publishedOutcome, VERIFIED_BADGE } from "@/lib/project-loop";
+import { publishedOutcome } from "@/lib/project-loop";
 
 export type PortfolioRecord = {
   id: string;
@@ -9,6 +9,7 @@ export type PortfolioRecord = {
   skills: string;
   deliverablesSummary: string;
   outcomeSummary?: string;
+  teamLabel?: string;
   completedAt: Date;
 };
 
@@ -33,13 +34,14 @@ export function VerifiedPortfolio({
           const outcome = publishedOutcome(item.outcomeSummary, item.deliverablesSummary);
           return (
             <li key={item.id}>
-              <Link href={`/portfolio/${item.id}`} className="outcome-card">
-                <span className="outcome-card-badge">{VERIFIED_BADGE}</span>
-                <span className="outcome-card-title">{item.title}</span>
-                {skills.length ? <span className="outcome-card-skills">{skills.join(" · ")}</span> : null}
-                <span className="outcome-card-outcome">{outcome}</span>
-                <span className="outcome-card-meta">Completed <LocalizedTimestamp dateTime={item.completedAt.toISOString()} timeZone={timeZone} /></span>
-              </Link>
+              <OutcomeCard
+                href={`/portfolio/${item.id}`}
+                title={item.title}
+                skills={skills}
+                outcome={outcome}
+                teamLabel={item.teamLabel}
+                date={<>Completed <LocalizedTimestamp dateTime={item.completedAt.toISOString()} timeZone={timeZone} /></>}
+              />
             </li>
           );
         })}

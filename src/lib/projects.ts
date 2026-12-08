@@ -6,28 +6,55 @@ import { randomToken } from "./crypto";
 import { prisma } from "./db";
 import { getDirectConnectBaseFee } from "./direct-connect-fee";
 import { notify } from "./notify";
+import { getPathwaySettings } from "./pathways-store";
 import { slugify } from "./jobs";
 import { parseJson } from "./json";
 import { initializePaystack, paystackAmount, paystackCheckoutUrl, verifyPaystackTransaction } from "./payments/paystack";
-import { quoteConnection } from "./pricing";
+import { projectDirectConnectQuote } from "@/lib/direct-connect-fee-policy";
+import { paidConnectFor } from "@/lib/award";
+import { openSuccessFee } from "@/lib/success-fee";
+import { saveEscrowDestination } from "./escrow-accounts";
+import { openRailFeeConnection } from "./connections";
+import { destinationLabel, ESCROW_RAILS, escrowRailLabel, isEscrowRail, readEscrowMoney, type EscrowDestination } from "./escrow-rails";
 import {
   asEscrowStatus,
   asProjectStatus,
   completionReason,
   DEFAULT_MILESTONE_TITLES,
+  depositIsReleasable,
   holdProjectFunds,
+  projectDepositMinor,
   parseMilestoneStatus,
   parseMilestoneTitle,
+  parsePreferredPay,
   parseReviewComment,
   parseReviewScore,
   paystackIsConfigured,
   portfolioOutcome,
+  postedPayRange,
   portfolioSummary,
   settleProject,
   type ParsedProjectInput,
   type ProjectStatus,
   type ProviderConfirmation,
 } from "./project-loop";
+
+function preferredPay(value: unknown, minMinor: number | null, maxMinor: number | null) {
+  try {
+    return parsePreferredPay(value, postedPayRange(minMinor, maxMinor));
+  } catch (error) {
+    throw new ProjectError(error instanceof Error ? error.message : "Enter a preferred pay inside the posted range.", 400);
+  }
+}
+
+function agreedPay(quoteMinor: number | null, budgetMinor: number, minMinor: number | null, maxMinor: number | null) {
+  const range = postedPayRange(minMinor, maxMinor);
+  if (!range) return budgetMinor;
+  if (quoteMinor == null || quoteMinor < range.minMinor || quoteMinor > range.maxMinor) {
+    throw new ProjectError("This application has no preferred pay inside the posted range.", 409);
+  }
+  return quoteMinor;
+}
 
 export class ProjectError extends Error {
   status: number;
@@ -72,6 +99,8 @@ export async function createProjectPost(actor: Actor, input: ParsedProjectInput)
   let created = null;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
+      const pathways = await getPathwaySettings();
+      const teamSize = pathways.teamProjects ? input.teamSize : 1;
       created = await prisma.project.create({
         data: {
           employerId: actor.id,
@@ -80,10 +109,15 @@ export async function createProjectPost(actor: Actor, input: ParsedProjectInput)
           deliverables: input.deliverables,
           skills: JSON.stringify(input.skills),
           timeline: input.timeline,
+          responseHours: input.responseHours,
           budgetMinor: input.budgetMinor,
           currency: input.currency,
           deadlineAt: input.deadlineAt,
           status: "open",
+          teamSize,
+          paymentSplit: teamSize > 1 ? input.paymentSplit : "leader",
+          experienceFit: input.experienceFit,
+          showTeamNames: input.showTeamNames,
         },
       });
       break;
@@ -96,33 +130,36 @@ export async function createProjectPost(actor: Actor, input: ParsedProjectInput)
   return created;
 }
 
-export async function applyToProject(actor: Actor, slug: string) {
+export async function applyToProject(actor: Actor, slug: string, quote?: unknown) {
   if (actor.role !== "seeker") throw new ProjectError("Only talent can apply to a project.", 403);
   const project = await prisma.project.findUnique({
     where: { slug },
-    select: { id: true, status: true, title: true, employerId: true },
+    select: { id: true, status: true, title: true, employerId: true, budgetMinMinor: true, budgetMaxMinor: true },
   });
   if (!project) throw new ProjectError("Project not found.", 404);
   if (project.status !== "open") throw new ProjectError("This project is not open for applications.", 409);
+  const paid = await paidConnectFor(actor.id, { projectId: project.id });
+  if (!paid) throw new ProjectError("Pay the base fee before completing this application.", 409);
+  const quoteMinor = preferredPay(quote, project.budgetMinMinor, project.budgetMaxMinor);
   const existing = await prisma.projectApplication.findUnique({
     where: { projectId_seekerId: { projectId: project.id, seekerId: actor.id } },
   });
   if (existing?.status === "invited") {
-    await prisma.projectApplication.update({ where: { id: existing.id }, data: { status: "applied" } });
-    await audit("project.invite.accept", "Project", project.id, actor.id);
+    await prisma.projectApplication.update({ where: { id: existing.id }, data: { status: "applied", quoteMinor } });
+    await audit("project.invite.accept", "Project", project.id, actor.id, { quoteMinor });
     await safeNotify(project.employerId, "Invitation accepted", `${actor.name} accepted the invitation for ${project.title}.`);
     return project;
   }
   if (existing) throw new ProjectError("You already applied to this project.", 409);
   try {
-    await prisma.projectApplication.create({ data: { projectId: project.id, seekerId: actor.id, status: "applied" } });
+    await prisma.projectApplication.create({ data: { projectId: project.id, seekerId: actor.id, status: "applied", quoteMinor } });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       throw new ProjectError("You already applied to this project.", 409);
     }
     throw error;
   }
-  await audit("project.apply", "Project", project.id, actor.id);
+  await audit("project.apply", "Project", project.id, actor.id, { quoteMinor });
   await safeNotify(project.employerId, "New project application", `${actor.name} applied to ${project.title}.`);
   return project;
 }
@@ -174,19 +211,106 @@ export async function inviteProjectTalent(actor: Actor, slug: string, seekerId: 
   return project;
 }
 
-export async function acceptProjectInvite(actor: Actor, slug: string) {
+export async function acceptProjectInvite(actor: Actor, slug: string, quote?: unknown) {
   if (actor.role !== "seeker") throw new ProjectError("Only the invited talent can accept this invitation.", 403);
-  const project = await prisma.project.findUnique({ where: { slug }, select: { id: true, status: true, title: true, employerId: true } });
+  const project = await prisma.project.findUnique({ where: { slug }, select: { id: true, status: true, title: true, employerId: true, budgetMinMinor: true, budgetMaxMinor: true } });
   if (!project) throw new ProjectError("Project not found.", 404);
   if (project.status !== "open") throw new ProjectError("This invitation is no longer open.", 409);
+  const paid = await paidConnectFor(actor.id, { projectId: project.id });
+  if (!paid) throw new ProjectError("Pay the base fee before completing this application.", 409);
+  const quoteMinor = preferredPay(quote, project.budgetMinMinor, project.budgetMaxMinor);
   const application = await prisma.projectApplication.findUnique({
     where: { projectId_seekerId: { projectId: project.id, seekerId: actor.id } },
   });
   if (!application || application.status !== "invited") throw new ProjectError("There is no invitation to accept.", 404);
-  await prisma.projectApplication.update({ where: { id: application.id }, data: { status: "applied" } });
-  await audit("project.invite.accept", "Project", project.id, actor.id);
+  await prisma.projectApplication.update({ where: { id: application.id }, data: { status: "applied", quoteMinor } });
+  await audit("project.invite.accept", "Project", project.id, actor.id, { quoteMinor });
   await safeNotify(project.employerId, "Invitation accepted", `${actor.name} accepted the invitation for ${project.title}. You can accept them, then pay, before the workspace opens.`);
   return project;
+}
+
+export async function recordProjectFeeRail(actor: Actor, slug: string, destination: EscrowDestination) {
+  if (actor.role !== "seeker") throw new ProjectError("Only talent can pay Direct Connect for a project.", 403);
+  const project = await prisma.project.findUnique({ where: { slug } });
+  if (!project || project.status === "cancelled") throw new ProjectError("This project is not open for Direct Connect.", 404);
+  const paid = await prisma.connection.findFirst({
+    where: {
+      seekerId: actor.id,
+      projectId: project.id,
+      paidAt: { not: null },
+      status: { in: ["awaiting_confirmation", "awaiting_release", "held", "active", "hired"] },
+    },
+    select: { id: true },
+  });
+  if (paid) throw new ProjectError("This fee is already in progress.", 409);
+  const baseFeeMinor = await getDirectConnectBaseFee();
+  const quote = projectDirectConnectQuote(baseFeeMinor, project.budgetMinor, project.currency);
+  if (!quote) throw new ProjectError("This Direct Connect fee cannot be collected.", 400);
+  await openRailFeeConnection({
+    seekerId: actor.id,
+    employerId: project.employerId,
+    projectId: project.id,
+    feeMinor: quote.totalMinor,
+    currency: quote.currency,
+    pricingJson: JSON.stringify(quote),
+    destination,
+    title: project.title,
+  });
+}
+
+export async function recordProjectEscrowSend(actor: Actor, slug: string, destination: EscrowDestination) {
+  const project = await prisma.project.findUnique({ where: { slug }, include: { escrow: true } });
+  if (!project) throw new ProjectError("Project not found.", 404);
+  if (actor.role !== "employer" || project.employerId !== actor.id) {
+    throw new ProjectError("Only the business that posted this project can pay.", 403);
+  }
+  if (!project.escrow || !project.acceptedSeekerId) throw new ProjectError("Accept a talent before paying.", 409);
+  if (project.status === "cancelled") throw new ProjectError("This project was cancelled. Pay was not released.", 409);
+  if (project.status === "completed" || project.escrow.status === "released") {
+    throw new ProjectError("This payment is already released.", 409);
+  }
+  if (project.escrow.status === "held") throw new ProjectError("This payment is already held.", 409);
+  const metadata = parseJson<Record<string, unknown>>(project.escrow.metadataJson, {});
+  metadata.send = destination;
+  const updated = await prisma.projectEscrow.updateMany({
+    where: { id: project.escrow.id, status: { in: ["awaiting_payment", "failed"] } },
+    data: { provider: destination.rail, status: "awaiting_payment", metadataJson: JSON.stringify(metadata) },
+  });
+  if (updated.count !== 1) throw new ProjectError("This payment can no longer be started.", 409);
+  await saveEscrowDestination(actor.id, "send", destination);
+  await audit("project.payment.rail", "ProjectEscrow", project.escrow.id, actor.id, {
+    rail: destination.rail,
+    amountMinor: project.escrow.amountMinor,
+    currency: project.escrow.currency,
+  });
+  await safeNotify(actor.id, "Escrow transfer recorded", `${project.title} is waiting for the platform to confirm your ${destinationLabel(destination)} transfer.`);
+}
+
+export async function confirmEscrowRailPayment(actorId: string, escrowId: string) {
+  const escrow = await prisma.projectEscrow.findUnique({
+    where: { id: escrowId },
+    include: { project: { select: { id: true, title: true, status: true, acceptedSeekerId: true } } },
+  });
+  if (!escrow || !isEscrowRail(escrow.provider) || escrow.status !== "awaiting_payment") {
+    throw new ProjectError("This transfer is not waiting for confirmation.", 409);
+  }
+  const updated = await prisma.projectEscrow.updateMany({
+    where: { id: escrow.id, status: "awaiting_payment", provider: { in: [...ESCROW_RAILS] } },
+    data: { status: "held", providerConfirmedAt: new Date() },
+  });
+  if (updated.count !== 1) throw new ProjectError("This transfer is not waiting for confirmation.", 409);
+  if (escrow.project.status === "accepted") {
+    await prisma.project.updateMany({ where: { id: escrow.project.id, status: "accepted" }, data: { status: "in_progress" } });
+  }
+  await ensureProjectMilestones(escrow.project.id).catch(() => undefined);
+  const metadata = parseJson<{ send?: EscrowDestination }>(escrow.metadataJson, {});
+  const via = metadata.send ? destinationLabel(metadata.send) : escrowRailLabel(escrow.provider) ?? escrow.provider;
+  await safeNotify(escrow.employerId, "Escrow held", `${escrow.project.title} now holds the ${via} transfer until the work is delivered.`);
+  if (escrow.project.acceptedSeekerId) {
+    await safeNotify(escrow.project.acceptedSeekerId, "Escrow held", `${escrow.project.title} is funded. The payment stays held until the work is delivered, then it is sent to the account you chose.`);
+  }
+  await audit("project.payment.rail_confirmed", "ProjectEscrow", escrow.id, actorId, { provider: escrow.provider });
+  return "Transfer confirmed. The project funds are held.";
 }
 
 export async function beginProjectPayment(actor: Actor, slug: string): Promise<PaymentStart> {
@@ -203,9 +327,9 @@ export async function beginProjectPayment(actor: Actor, slug: string): Promise<P
   if (project.escrow.status === "held") return { configured: true, authorizationUrl: null };
   const secret = process.env.PAYSTACK_SECRET_KEY;
   if (!paystackIsConfigured(secret)) return { configured: false, authorizationUrl: null };
-  const charge = paystackAmount(project.budgetMinor, project.currency);
+  const charge = paystackAmount(project.escrow.amountMinor, project.currency);
   if (!charge) {
-    throw new ProjectError("This budget cannot be collected by Paystack. Check the amount and the 3-letter currency.", 400);
+    throw new ProjectError("This budget cannot be collected by Direct Connect. Check the amount and the 3-letter currency.", 400);
   }
   let reference = project.escrow.providerRef ?? "";
   if (!reference || project.escrow.status === "failed") {
@@ -228,8 +352,8 @@ export async function beginProjectPayment(actor: Actor, slug: string): Promise<P
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
-    if (message === "Paystack is not configured.") throw new ProjectError("Payment is not configured.", 503);
-    throw new ProjectError("Paystack could not start the payment.", 502);
+    if (message === "Direct Connect is not configured.") throw new ProjectError("Payment is not configured.", 503);
+    throw new ProjectError("Direct Connect could not start the payment.", 502);
   }
   if (checkout.reference !== reference) {
     await prisma.projectEscrow.updateMany({
@@ -244,7 +368,42 @@ export async function beginProjectPayment(actor: Actor, slug: string): Promise<P
   return { configured: true, authorizationUrl: checkout.authorizationUrl };
 }
 
-export async function acceptProjectApplicant(actor: Actor, slug: string, seekerId: string) {
+async function beginDepositPayment(actor: Actor, slug: string): Promise<PaymentStart> {
+  const project = await prisma.project.findUnique({ where: { slug }, include: { escrow: true } });
+  if (!project?.escrow?.depositMinor) throw new ProjectError("This project has no 10% payment.", 409);
+  if (actor.role !== "employer" || project.employerId !== actor.id) {
+    throw new ProjectError("Only the business that posted this project can pay.", 403);
+  }
+  if (project.escrow.depositStatus === "held" || project.escrow.depositStatus === "released") {
+    return { configured: true, authorizationUrl: null };
+  }
+  const secret = process.env.PAYSTACK_SECRET_KEY;
+  if (!paystackIsConfigured(secret)) return { configured: false, authorizationUrl: null };
+  const charge = paystackAmount(project.escrow.depositMinor, project.currency);
+  if (!charge) throw new ProjectError("This 10% payment cannot be collected. Check the amount and the 3-letter currency.", 400);
+  const reference = project.escrow.depositRef || `dep_${randomBytes(16).toString("hex")}`;
+  if (!project.escrow.depositRef) {
+    await prisma.projectEscrow.updateMany({
+      where: { id: project.escrow.id, depositStatus: "awaiting_payment" },
+      data: { depositRef: reference },
+    });
+  }
+  const checkout = await initializePaystack({
+    secret: secret ?? "",
+    email: actor.email,
+    amountMinor: charge.amountMinor,
+    currency: charge.currency,
+    reference,
+    callbackUrl: `${appUrl()}/projects/${project.slug}/workspace`,
+  });
+  await audit("project.deposit.started", "ProjectEscrow", project.escrow.id, actor.id, {
+    amountMinor: charge.amountMinor,
+    currency: charge.currency,
+  });
+  return { configured: true, authorizationUrl: checkout.authorizationUrl };
+}
+
+export async function acceptProjectApplicant(actor: Actor, slug: string, seekerId: string, payDeposit = false) {
   if (actor.role !== "employer") throw new ProjectError("Only the business that posted this project can accept an applicant.", 403);
   if (!seekerId) throw new ProjectError("Choose an applicant to accept.", 400);
   const project = await prisma.project.findUnique({ where: { slug } });
@@ -259,6 +418,9 @@ export async function acceptProjectApplicant(actor: Actor, slug: string, seekerI
     where: { projectId_seekerId: { projectId: project.id, seekerId } },
   });
   if (!application) throw new ProjectError("That person has not applied to this project.", 404);
+  const quoteMinor = agreedPay(application.quoteMinor, project.budgetMinor, project.budgetMinMinor, project.budgetMaxMinor);
+  const depositMinor = payDeposit ? projectDepositMinor(quoteMinor) : 0;
+  const remainingMinor = quoteMinor - depositMinor;
   if (application.status === "invited") {
     throw new ProjectError("This person has not accepted the invitation yet. You still accept them and pay before the workspace opens.", 409);
   }
@@ -272,26 +434,37 @@ export async function acceptProjectApplicant(actor: Actor, slug: string, seekerI
       data: { status: "accepted", acceptedSeekerId: seekerId },
     });
     if (updated.count !== 1) throw new ProjectError("This project already has an accepted talent.", 409);
+    if (project.teamSize > 1) {
+      await transaction.projectTeamMember.upsert({
+        where: { projectId_userId: { projectId: project.id, userId: seekerId } },
+        create: { projectId: project.id, userId: seekerId, role: "leader", status: "active" },
+        update: { role: "leader", status: "active" },
+      });
+    }
     await transaction.projectEscrow.create({
       data: {
         projectId: project.id,
         employerId: actor.id,
         provider: "paystack",
         status: "awaiting_payment",
-        amountMinor: project.budgetMinor,
+        amountMinor: remainingMinor,
         currency: project.currency,
+        depositMinor: depositMinor || null,
+        depositStatus: depositMinor ? "awaiting_payment" : null,
         providerRef: `prj_${randomBytes(16).toString("hex")}`,
         idempotencyKey: `project-escrow-${project.id}`,
       },
     });
   });
-  await audit("project.accept", "Project", project.id, actor.id, { seekerId });
-  await safeNotify(seekerId, "Project accepted", `${actor.name} accepted you for ${project.title}. The workspace is open.`);
+  await audit("project.accept", "Project", project.id, actor.id, { seekerId, depositMinor });
+  await ensureProjectMilestones(project.id).catch(() => undefined);
+  await safeNotify(seekerId, "Project accepted", `${actor.name} accepted you for ${project.title}. The workspace is open. The agreed wage is paid when the work is done.`);
+  if (!depositMinor) return { slug: project.slug, payment: { configured: true, authorizationUrl: null } };
   try {
-    const payment = await beginProjectPayment(actor, project.slug);
+    const payment = await beginDepositPayment(actor, project.slug);
     return { slug: project.slug, payment };
   } catch (error) {
-    const message = error instanceof ProjectError ? error.message : "Paystack could not start the payment.";
+    const message = error instanceof ProjectError ? error.message : "The 10% payment could not start.";
     return {
       slug: project.slug,
       payment: { configured: paystackIsConfigured(process.env.PAYSTACK_SECRET_KEY), authorizationUrl: null, error: message },
@@ -316,6 +489,53 @@ async function persistHold(escrowId: string, projectId: string, nextStatus: Proj
     await ensureProjectMilestones(projectId).catch((error) => {
       console.error("Project milestones were not added", error instanceof Error ? error.message : "unknown");
     });
+  }
+}
+
+export async function creditTeamOutcome(
+  transaction: Prisma.TransactionClient,
+  projectId: string,
+  portfolioItemId: string,
+  leadId: string,
+) {
+  const members = await transaction.projectTeamMember.findMany({
+    where: { projectId, status: "active", userId: { not: leadId } },
+    include: { user: { select: { name: true } } },
+  });
+  const showing = await transaction.project.findUnique({ where: { id: projectId }, select: { showTeamNames: true } });
+  const teamLabel = members.length === 0
+    ? ""
+    : showing?.showTeamNames === false
+      ? "Team project"
+      : `With ${members.map((member) => member.user.name).join(", ")}`;
+  await transaction.portfolioItem.update({ where: { id: portfolioItemId }, data: { teamLabel } });
+  await transaction.teamOutcomeCredit.deleteMany({ where: { portfolioItemId } });
+  if (members.length > 0) {
+    await transaction.teamOutcomeCredit.createMany({
+      data: members.map((member) => ({ portfolioItemId, seekerId: member.userId })),
+    });
+  }
+}
+
+export async function notifyProjectReleased(projectId: string, leadId: string | null, employerId: string, title: string) {
+  const seeker = leadId ? await prisma.user.findUnique({ where: { id: leadId }, select: { attributes: true } }) : null;
+  const receive = readEscrowMoney(seeker?.attributes).receive;
+  const talentPayout = receive
+    ? ` It will be sent to ${destinationLabel(receive)}.`
+    : " Choose Skrill, PayPal, M-Pesa, or a bank account so the payout has a destination.";
+  const businessPayout = receive
+    ? ` It will be sent to the talent by ${escrowRailLabel(receive.rail)}.`
+    : " The talent has not chosen where to receive it yet.";
+  if (leadId) {
+    await safeNotify(leadId, "Project payment released", `${title} is complete and the held payment is released.${talentPayout}`);
+    await safeNotify(employerId, "Project payment released", `${title} is complete and the held payment is released.${businessPayout}`);
+  }
+  const members = await prisma.projectTeamMember.findMany({
+    where: { projectId, status: "active", ...(leadId ? { userId: { not: leadId } } : {}) },
+    select: { userId: true },
+  });
+  for (const member of members) {
+    await safeNotify(member.userId, "Project complete", `${title} is complete. The held payment was released to the project lead.`);
   }
 }
 
@@ -346,7 +566,7 @@ async function persistRelease(project: {
       data: { status: "released", releasedAt: now, providerConfirmedAt: now, releaseSource: "paystack" },
     });
     if (escrowUpdated.count !== 1) {
-      throw new ProjectError("Payment could not be released because the Paystack confirmation did not match the held charge.", 409);
+      throw new ProjectError("Payment could not be released because the Direct Connect confirmation did not match the held charge.", 409);
     }
     const projectUpdated = await transaction.project.updateMany({
       where: {
@@ -367,11 +587,12 @@ async function persistRelease(project: {
       outcomeSummary: portfolioOutcome(project.deliverables, [project.employerOutcomeNote, project.seekerOutcomeNote]),
       completedAt: now,
     };
-    await transaction.portfolioItem.upsert({
+    const savedCard = await transaction.portfolioItem.upsert({
       where: { projectId: project.id },
       create: { ...card, projectId: project.id },
       update: card,
     });
+    await creditTeamOutcome(transaction, project.id, savedCard.id, seekerId);
     await transaction.auditLog.create({
       data: {
         action: "project.payment.released",
@@ -423,14 +644,33 @@ export async function settleStoredProject(projectId: string) {
       include: { escrow: true, portfolioItem: true },
     });
     if (current?.status === "completed" && current.escrow?.status === "released" && current.portfolioItem) {
+      if (current.acceptedSeekerId && current.escrow) {
+        await openSuccessFee({
+          seekerId: current.acceptedSeekerId,
+          employerId: current.employerId,
+          targetKind: "project",
+          targetId: current.id,
+          label: current.title,
+          paidMinor: current.escrow.amountMinor,
+          currency: current.escrow.currency,
+        });
+      }
       return { released: true, reason: "This project is already completed and payment is released." };
     }
     if (error instanceof ProjectError) throw error;
     throw new ProjectError("Payment could not be released.", 409);
   }
+  await notifyProjectReleased(project.id, project.acceptedSeekerId, project.employerId, project.title);
   if (project.acceptedSeekerId) {
-    await safeNotify(project.acceptedSeekerId, "Project payment released", `${project.title} is complete and the held payment is released.`);
-    await safeNotify(project.employerId, "Project payment released", `${project.title} is complete and the held payment is released.`);
+    await openSuccessFee({
+      seekerId: project.acceptedSeekerId,
+      employerId: project.employerId,
+      targetKind: "project",
+      targetId: project.id,
+      label: project.title,
+      paidMinor: escrow.amountMinor,
+      currency: escrow.currency,
+    });
   }
   return { released: true, reason: decision.reason };
 }
@@ -438,6 +678,10 @@ export async function settleStoredProject(projectId: string) {
 export async function syncProjectHold(projectId: string) {
   const project = await prisma.project.findUnique({ where: { id: projectId }, include: { escrow: true } });
   if (!project?.escrow || project.escrow.status === "released" || project.status === "completed") return;
+  if (isEscrowRail(project.escrow.provider)) {
+    if (project.employerCompletedAt && project.seekerCompletedAt) await settleStoredProject(project.id);
+    return;
+  }
   const secret = process.env.PAYSTACK_SECRET_KEY;
   if (!paystackIsConfigured(secret) || !project.escrow.providerRef) return;
   if (!(project.escrow.status === "held" && project.status === "in_progress")) {
@@ -522,18 +766,31 @@ export async function cancelProject(actor: Actor, slug: string) {
   });
   if (updated.count !== 1) throw new ProjectError("This project could not be cancelled.", 409);
   await audit("project.cancel", "Project", project.id, actor.id);
-  if (project.acceptedSeekerId) {
-    await safeNotify(project.acceptedSeekerId, "Project cancelled", `${project.title} was cancelled. Pay was not released.`);
+  const members = await prisma.projectTeamMember.findMany({
+    where: { projectId: project.id, status: { in: ["active", "invited"] } },
+    select: { userId: true },
+  });
+  const people = new Set(members.map((member) => member.userId));
+  if (project.acceptedSeekerId) people.add(project.acceptedSeekerId);
+  for (const userId of people) {
+    await safeNotify(userId, "Project cancelled", `${project.title} was cancelled. Pay was not released.`);
   }
+}
+
+export async function activeTeamMember(projectId: string, userId: string) {
+  const member = await prisma.projectTeamMember.findUnique({
+    where: { projectId_userId: { projectId, userId } },
+    select: { status: true },
+  });
+  return member?.status === "active";
 }
 
 async function partyProject(actor: Actor, slug: string) {
   const project = await prisma.project.findUnique({ where: { slug } });
   if (!project) throw new ProjectError("Project not found.", 404);
-  if (project.employerId !== actor.id && project.acceptedSeekerId !== actor.id) {
-    throw new ProjectError("You are not part of this project.", 403);
-  }
-  return project;
+  if (project.employerId === actor.id || project.acceptedSeekerId === actor.id) return project;
+  if (await activeTeamMember(project.id, actor.id)) return project;
+  throw new ProjectError("You are not part of this project.", 403);
 }
 
 export async function addProjectMessage(actor: Actor, slug: string, body: string) {
@@ -544,8 +801,19 @@ export async function addProjectMessage(actor: Actor, slug: string, body: string
     throw new ProjectError("The workspace opens after a talent is accepted.", 409);
   }
   const message = await prisma.projectMessage.create({ data: { projectId: project.id, authorId: actor.id, body } });
-  const otherId = actor.id === project.employerId ? project.acceptedSeekerId : project.employerId;
-  if (otherId) await safeNotify(otherId, "New project message", `${actor.name} sent a message on ${project.title}.`);
+  const teammates = await prisma.projectTeamMember.findMany({
+    where: { projectId: project.id, status: "active" },
+    select: { userId: true },
+  });
+  const recipients = new Set<string>();
+  if (project.employerId !== actor.id) recipients.add(project.employerId);
+  if (project.acceptedSeekerId && project.acceptedSeekerId !== actor.id) recipients.add(project.acceptedSeekerId);
+  for (const member of teammates) {
+    if (member.userId !== actor.id) recipients.add(member.userId);
+  }
+  for (const userId of recipients) {
+    await safeNotify(userId, "New project message", `${actor.name} sent a message on ${project.title}.`);
+  }
   return message;
 }
 
@@ -570,9 +838,11 @@ export async function addProjectFileRecord(
 export async function projectFileForParty(slug: string, fileId: string, userId: string) {
   const file = await prisma.projectFile.findFirst({
     where: { id: fileId, project: { slug } },
-    include: { project: { select: { employerId: true, acceptedSeekerId: true } } },
+    include: { project: { select: { id: true, employerId: true, acceptedSeekerId: true } } },
   });
-  if (!file || (file.project.employerId !== userId && file.project.acceptedSeekerId !== userId)) {
+  if (!file) throw new ProjectError("File not found.", 404);
+  const allowed = file.project.employerId === userId || file.project.acceptedSeekerId === userId || await activeTeamMember(file.project.id, userId);
+  if (!allowed) {
     throw new ProjectError("File not found.", 404);
   }
   return file;
@@ -583,7 +853,7 @@ export async function ensureProjectMilestones(projectId: string) {
     where: { id: projectId },
     select: { employerId: true, status: true },
   });
-  if (!project || (project.status !== "in_progress" && project.status !== "completed")) return;
+  if (!project || (project.status !== "accepted" && project.status !== "in_progress" && project.status !== "completed")) return;
   const existing = await prisma.projectMilestone.count({ where: { projectId } });
   if (existing > 0) return;
   await prisma.$transaction(async (transaction) => {
@@ -615,6 +885,31 @@ export async function updateProjectMilestone(actor: Actor, slug: string, milesto
       data: { milestoneId: milestone.id, actorId: actor.id, title: cleanTitle, status: cleanStatus },
     }),
   ]);
+  await releaseDepositIfDue(project.id, actor.id);
+}
+
+async function releaseDepositIfDue(projectId: string, actorId: string) {
+  const [milestones, escrow, project] = await Promise.all([
+    prisma.projectMilestone.findMany({ where: { projectId }, select: { status: true } }),
+    prisma.projectEscrow.findUnique({ where: { projectId } }),
+    prisma.project.findUnique({ where: { id: projectId }, select: { title: true, acceptedSeekerId: true, employerId: true } }),
+  ]);
+  if (!escrow || escrow.depositStatus !== "held" || !escrow.depositMinor || !project) return;
+  const done = milestones.filter((item) => item.status === "done").length;
+  if (!depositIsReleasable(done, milestones.length)) return;
+  const released = await prisma.projectEscrow.updateMany({
+    where: { id: escrow.id, depositStatus: "held" },
+    data: { depositStatus: "released" },
+  });
+  if (released.count !== 1) return;
+  await audit("project.deposit.released", "ProjectEscrow", escrow.id, actorId, {
+    amountMinor: escrow.depositMinor,
+    currency: escrow.currency,
+  });
+  if (project.acceptedSeekerId) {
+    await safeNotify(project.acceptedSeekerId, "Milestone payment released", `10% of ${project.title} is released because the project is at least 30% complete.`);
+  }
+  await safeNotify(project.employerId, "Milestone payment released", `10% of ${project.title} is released because the project is at least 30% complete.`);
 }
 
 export async function submitProjectReview(
@@ -655,23 +950,26 @@ export async function beginProjectDirectConnect(actor: Actor, slug: string): Pro
   if (actor.role !== "seeker") throw new ProjectError("Only talent can pay Direct Connect for a project.", 403);
   const project = await prisma.project.findUnique({ where: { slug } });
   if (!project || project.status === "cancelled") throw new ProjectError("This project is not open for Direct Connect.", 404);
-  const application = await prisma.projectApplication.findUnique({
-    where: { projectId_seekerId: { projectId: project.id, seekerId: actor.id } },
-    select: { id: true },
-  });
-  if (!application && project.acceptedSeekerId !== actor.id) {
-    throw new ProjectError("Apply to this project before paying Direct Connect.", 409);
-  }
   const paid = await prisma.connection.findFirst({
     where: {
       seekerId: actor.id,
       projectId: project.id,
       paidAt: { not: null },
-      status: { in: ["active", "hired"] },
+      status: { in: ["held", "active", "hired"] },
     },
     select: { id: true },
   });
   if (paid) return { configured: true, authorizationUrl: null };
+  const waiting = await prisma.connection.findFirst({
+    where: {
+      seekerId: actor.id,
+      projectId: project.id,
+      status: { in: ["awaiting_confirmation", "awaiting_release"] },
+    },
+    select: { status: true },
+  });
+  if (waiting?.status === "awaiting_confirmation") throw new ProjectError("The platform still has to confirm this fee.", 409);
+  if (waiting?.status === "awaiting_release") throw new ProjectError("Release this fee to the platform account before paying again.", 409);
   const secret = process.env.PAYSTACK_SECRET_KEY;
   if (!paystackIsConfigured(secret)) return { configured: false, authorizationUrl: null };
   const pending = await prisma.connection.findFirst({
@@ -689,16 +987,9 @@ export async function beginProjectDirectConnect(actor: Actor, slug: string): Pro
     getDirectConnectBaseFee(),
     prisma.user.findUnique({ where: { id: actor.id }, select: { currency: true, email: true } }),
   ]);
-  const quote = quoteConnection({
-    seniority: "mid",
-    location: "remote",
-    demand: "medium",
-    userTier: "free",
-    currency: seeker?.currency || "USD",
-    baseFeeMinor,
-  });
-  const charge = paystackAmount(quote.totalMinor, quote.currency);
-  if (!charge) throw new ProjectError("This Direct Connect fee cannot be collected by Paystack.", 400);
+  const quote = projectDirectConnectQuote(baseFeeMinor, project.budgetMinor, project.currency);
+  const charge = quote ? paystackAmount(quote.totalMinor, quote.currency) : null;
+  if (!quote || !charge) throw new ProjectError("This Direct Connect fee cannot be collected.", 400);
   const connection = await prisma.connection.create({
     data: {
       seekerId: actor.id,
@@ -738,14 +1029,32 @@ export async function beginProjectDirectConnect(actor: Actor, slug: string): Pro
   } catch (error) {
     await prisma.connection.delete({ where: { id: connection.id } }).catch(() => undefined);
     const message = error instanceof Error ? error.message : "";
-    if (message === "Paystack is not configured.") return { configured: false, authorizationUrl: null };
-    throw new ProjectError("Paystack could not start Direct Connect.", 502);
+    if (message === "Direct Connect is not configured.") return { configured: false, authorizationUrl: null };
+    throw new ProjectError("Direct Connect could not start.", 502);
   }
 }
 
 export async function applyProjectPaystackEvent(event: ProviderConfirmation) {
   const escrowDelegate = (prisma as { projectEscrow?: { findFirst?: unknown } }).projectEscrow;
   if (typeof escrowDelegate?.findFirst !== "function") return "ignored" as const;
+  const deposit = await prisma.projectEscrow.findFirst({ where: { depositRef: event.reference } });
+  if (deposit) {
+    if (event.status === "success" && event.amountMinor === deposit.depositMinor && event.currency === deposit.currency && deposit.depositStatus === "awaiting_payment") {
+      await prisma.projectEscrow.updateMany({
+        where: { id: deposit.id, depositStatus: "awaiting_payment", depositRef: event.reference },
+        data: { depositStatus: "held" },
+      });
+      return "held" as const;
+    }
+    if (event.status !== "success" && deposit.depositStatus === "awaiting_payment") {
+      await prisma.projectEscrow.updateMany({
+        where: { id: deposit.id, depositStatus: "awaiting_payment", depositRef: event.reference },
+        data: { depositStatus: "failed" },
+      });
+      return "failed" as const;
+    }
+    return deposit.depositStatus === "released" ? "released" as const : "unconfirmed" as const;
+  }
   const escrow = await prisma.projectEscrow.findFirst({
     where: { provider: "paystack", providerRef: event.reference },
     include: { project: true },
@@ -790,9 +1099,6 @@ export async function applyProjectPaystackEvent(event: ProviderConfirmation) {
     return freshEscrow.status === "held" ? "held" as const : "unconfirmed" as const;
   }
   await persistRelease({ ...fresh, escrow: freshEscrow });
-  if (fresh.acceptedSeekerId) {
-    await safeNotify(fresh.acceptedSeekerId, "Project payment released", `${fresh.title} is complete and the held payment is released.`);
-    await safeNotify(fresh.employerId, "Project payment released", `${fresh.title} is complete and the held payment is released.`);
-  }
+  await notifyProjectReleased(fresh.id, fresh.acceptedSeekerId, fresh.employerId, fresh.title);
   return "released" as const;
 }

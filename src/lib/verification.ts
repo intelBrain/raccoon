@@ -13,7 +13,7 @@ export async function hasPaidApplication(userId: string) {
     where: {
       seekerId: userId,
       paidAt: { not: null },
-      status: { in: ["active", "hired"] },
+      status: { in: ["held", "active", "hired"] },
     },
     select: { id: true },
   });

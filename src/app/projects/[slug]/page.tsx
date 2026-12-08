@@ -4,15 +4,20 @@ import { CopyLinkControl } from "@/components/portfolio-share";
 import { LocalizedTimestamp } from "@/components/localized-timestamp";
 import { ProjectMoney } from "@/components/project-money";
 import { ProjectStage } from "@/components/project-stage";
+import { ExampleApplicantList } from "@/components/example-cards";
 import { SkillGraph } from "@/components/skill-graph";
 import { TalentFilters } from "@/components/talent-filters";
 import { currentUser } from "@/lib/auth";
-import { awardFromProfile, paidConnectFor } from "@/lib/award";
+import { awardFromProfile } from "@/lib/award";
+import { getDirectConnectBaseFee } from "@/lib/direct-connect-fee";
+import { projectDirectConnectQuote } from "@/lib/direct-connect-fee-policy";
 import { prisma } from "@/lib/db";
 import { parseJson } from "@/lib/json";
 import {
   asEscrowStatus,
   asProjectStatus,
+  postedPayRange,
+  projectDepositMinor,
   matchReason,
   matchingSkillNames,
   matchesVerifiedSkill,
@@ -24,6 +29,8 @@ import {
 } from "@/lib/project-loop";
 import { Badge, Button, Card } from "@/components/ui";
 import { VerifiedPortfolio } from "@/components/verified-portfolio";
+import { responseWindowLabel } from "@/lib/response-window";
+import { EscrowRailFields } from "@/components/escrow-rail-fields";
 
 export const dynamic = "force-dynamic";
 
@@ -68,6 +75,9 @@ export default async function ProjectPage({
     escrowStatus: project.escrow ? asEscrowStatus(project.escrow.status) : null,
     paymentConfigured: paystackIsConfigured(process.env.PAYSTACK_SECRET_KEY),
   });
+  const connectQuote = user?.role === "seeker"
+    ? projectDirectConnectQuote(await getDirectConnectBaseFee(), project.budgetMinor, project.currency)
+    : null;
   const past = user && isEmployer && status === "open"
     ? await prisma.project.findMany({
         where: {
@@ -93,14 +103,25 @@ export default async function ProjectPage({
           projectId: project.id,
           seekerId: { in: project.applications.map((item) => item.seekerId) },
           paidAt: { not: null },
-          status: { in: ["active", "hired"] },
+          status: { in: ["held", "active", "hired"] },
         },
         select: { seekerId: true },
       })
     : [];
   const paidIds = new Set(paidRows.map((row) => row.seekerId));
-  const viewerPaid = user?.role === "seeker" ? await paidConnectFor(user.id, { projectId: project.id }) : false;
-  const viewerAward = user?.role === "seeker" ? awardFromProfile(user.seeker, viewerPaid, user.kycStatus) : null;
+  const feeConnection = user?.role === "seeker"
+    ? await prisma.connection.findFirst({
+        where: {
+          seekerId: user.id,
+          projectId: project.id,
+          status: { in: ["awaiting_confirmation", "awaiting_release", "held", "active", "hired"] },
+        },
+        orderBy: { createdAt: "desc" },
+        select: { id: true, status: true },
+      })
+    : null;
+  const viewerPaid = feeConnection?.status === "held" || feeConnection?.status === "active" || feeConnection?.status === "hired";
+  const viewerAward = user?.role === "seeker" ? awardFromProfile(user.seeker, viewerPaid, user.kycStatus, { requireCv: false }) : null;
   const savedBusiness = user?.role === "seeker"
     ? await prisma.savedBusiness.findUnique({ where: { seekerId_employerId: { seekerId: user.id, employerId: project.employerId } }, select: { id: true } })
     : null;
@@ -116,7 +137,7 @@ export default async function ProjectPage({
       released: true,
       revoked: item.verificationRevoked,
     }));
-    const award = awardFromProfile(application.seeker.seeker, paidIds.has(application.seekerId), application.seeker.kycStatus);
+    const award = awardFromProfile(application.seeker.seeker, paidIds.has(application.seekerId), application.seeker.kycStatus, { requireCv: false });
     return { application, theirSkills, overlap, similar, reason: matchReason(overlap, similar), verifiedWork, award, graph: verifiedSkillGraph(verifiedWork) };
   }).filter((item) => matchesVerifiedSkill(item.verifiedWork, query.skill ?? "")).sort((left, right) => {
     if (query.sort === "projects") {
@@ -143,7 +164,7 @@ export default async function ProjectPage({
       {query.cancelled ? <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">Project cancelled. Pay was not released and no portfolio item was added.</p> : null}
       {query.payment === "unconfigured" ? <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">Direct Connect payment is not configured. Nothing was marked paid.</p> : null}
       {query.notice ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{query.notice.slice(0, 300)}</p> : null}
-      {query.saved ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Business saved. It is listed on your seeker dashboard.</p> : null}
+      {query.saved ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Business saved. It is listed on your dashboard.</p> : null}
       <Card className="grid gap-4">
         <div>
           <h2 className="text-sm font-semibold text-slate-500">Skills</h2>
@@ -157,30 +178,80 @@ export default async function ProjectPage({
               <LocalizedTimestamp dateTime={project.deadlineAt.toISOString()} timeZone={zone} deadline />
             </p>
           ) : null}
-          <p><span className="font-semibold">Budget.</span> <ProjectMoney amountMinor={project.budgetMinor} currency={project.currency} /></p>
+          {postedPayRange(project.budgetMinMinor, project.budgetMaxMinor) ? (
+            <p>
+              <span className="font-semibold">Pay range.</span>{" "}
+              <ProjectMoney amountMinor={project.budgetMinMinor ?? 0} currency={project.currency} />
+              {" – "}
+              <ProjectMoney amountMinor={project.budgetMaxMinor ?? 0} currency={project.currency} />
+              . Quote the total you want inside this range. The business pays that quoted amount.
+            </p>
+          ) : (
+            <p><span className="font-semibold">Budget.</span> <ProjectMoney amountMinor={project.budgetMinor} currency={project.currency} /></p>
+          )}
         </div>
-        {user?.role === "seeker" && status === "open" && invited ? (
-          <form action={`/api/projects/${project.slug}/invite/accept`} method="post">
+        {user?.role === "seeker" && status === "open" ? (
+          <div className="grid gap-2 rounded-xl border border-slate-200 p-3">
+            <p className="text-sm text-slate-700">Pay the base fee. A platform admin confirms it, then you release it into the platform account. Project pay is separate: the business holds it until the work is delivered.</p>
+            {connectQuote ? (
+              <ul className="text-sm text-slate-700">
+                {connectQuote.lines.map((line) => (
+                  <li key={line.label} className="flex justify-between gap-3">
+                    <span>{line.label}</span>
+                    <ProjectMoney amountMinor={line.amount} currency={connectQuote.currency} />
+                  </li>
+                ))}
+                <li className="flex justify-between gap-3 font-semibold">
+                  <span>Base fee</span>
+                  <ProjectMoney amountMinor={connectQuote.totalMinor} currency={connectQuote.currency} />
+                </li>
+              </ul>
+            ) : <p className="text-sm text-rose-800">This base fee cannot be collected. Check the project currency.</p>}
+            {viewerAward && !viewerAward.allowed ? <p className="text-sm text-amber-900">{viewerAward.message}</p> : null}
+            {viewerPaid ? <p className="text-sm text-emerald-800">Base fee is in the platform account.{responseWindowLabel(project.responseHours) ? ` The business replies ${responseWindowLabel(project.responseHours)?.toLowerCase()}.` : ""}</p> : feeConnection?.status === "awaiting_confirmation" ? <p className="text-sm text-amber-900">Fee received. Waiting for the platform to confirm it.</p> : feeConnection?.status === "awaiting_release" ? (
+              <form action="/api/connections/release" method="post" className="grid gap-2">
+                <input type="hidden" name="connectionId" value={feeConnection.id} />
+                <p className="text-sm text-emerald-800">Your application is ready. Release the fee to the platform account.</p>
+                <button className="button-primary min-h-11 w-full rounded-xl px-4 text-sm font-semibold sm:w-auto" type="submit">Release to platform</button>
+              </form>
+            ) : (
+              <div className="grid gap-3">
+                <form action={`/api/projects/${project.slug}/connect`} method="post" className="grid gap-3">
+                  <EscrowRailFields legend="Send the fee from Skrill, PayPal, M-Pesa, or a bank account" />
+                  <button className="button-primary min-h-11 w-full rounded-xl px-4 text-sm font-semibold sm:w-auto" type="submit">Send fee</button>
+                </form>
+                {paystackIsConfigured(process.env.PAYSTACK_SECRET_KEY) ? (
+                  <form action={`/api/projects/${project.slug}/connect`} method="post">
+                    <button className="button-ghost min-h-11 w-full rounded-xl px-4 text-sm sm:w-auto" type="submit">Pay with Direct Connect</button>
+                  </form>
+                ) : null}
+              </div>
+            )}
+          </div>
+        ) : null}
+        {user?.role === "seeker" && status === "open" && invited && viewerPaid ? (
+          <form action={`/api/projects/${project.slug}/invite/accept`} method="post" className="grid gap-3">
+            {postedPayRange(project.budgetMinMinor, project.budgetMaxMinor) ? (
+              <label className="block text-sm">
+                <span className="text-slate-500">Preferred pay</span>
+                <input name="quote" required inputMode="decimal" className="theme-input mt-1 w-full rounded-xl border px-3 py-2" />
+              </label>
+            ) : null}
             <button className="button-primary min-h-11 w-full rounded-xl px-4 text-sm font-semibold sm:w-auto">Accept invitation</button>
           </form>
         ) : null}
-        {user?.role === "seeker" && status === "open" && !mine ? (
-          <form action={`/api/projects/${project.slug}/apply`} method="post">
+        {user?.role === "seeker" && status === "open" && !mine && viewerPaid ? (
+          <form action={`/api/projects/${project.slug}/apply`} method="post" className="grid gap-3">
+            {postedPayRange(project.budgetMinMinor, project.budgetMaxMinor) ? (
+              <label className="block text-sm">
+                <span className="text-slate-500">Preferred pay</span>
+                <input name="quote" required inputMode="decimal" placeholder="Amount inside the range" className="theme-input mt-1 w-full rounded-xl border px-3 py-2" />
+              </label>
+            ) : null}
             <button className="button-primary min-h-11 w-full rounded-xl px-4 text-sm font-semibold sm:w-auto">Apply</button>
           </form>
         ) : null}
         {user?.role === "seeker" && applied && status === "open" ? <p className="text-sm text-slate-600">You applied. The business accepts one person, then pays.</p> : null}
-        {user?.role === "seeker" && (applied || invited) ? (
-          <div className="grid gap-2 rounded-xl border border-slate-200 p-3">
-            <p className="text-sm text-slate-700">To be awarded this project you need a sample project, a CV, three skill points, and a paid Direct Connect for this project.</p>
-            {viewerAward && !viewerAward.allowed ? <p className="text-sm text-amber-900">{viewerAward.message}</p> : null}
-            {viewerPaid ? <p className="text-sm text-emerald-800">Direct Connect is paid for this project.</p> : (
-              <form action={`/api/projects/${project.slug}/connect`} method="post">
-                <button className="button-primary min-h-11 w-full rounded-xl px-4 text-sm font-semibold sm:w-auto">Pay Direct Connect</button>
-              </form>
-            )}
-          </div>
-        ) : null}
         {user?.role === "seeker" ? (
           <form action="/api/businesses/save" method="post">
             <input type="hidden" name="employerId" value={project.employerId} />
@@ -220,7 +291,9 @@ export default async function ProjectPage({
         <Card className="grid gap-4">
           <h2 className="text-lg font-semibold">Applicants</h2>
           <TalentFilters action={`/projects/${project.slug}`} skill={query.skill} sort={query.sort} />
-          {rankedApplicants.length === 0 ? <p className="text-sm text-slate-600">{project.applications.length ? "No applicants match that verified skill." : "No applications yet."}</p> : null}
+          {rankedApplicants.length === 0 ? (
+            project.applications.length ? <p className="text-sm text-[var(--muted)]">No applicants match that verified skill.</p> : <ExampleApplicantList />
+          ) : null}
           {rankedApplicants.map(({ application, theirSkills, reason, award, graph }) => {
             const accepted = project.acceptedSeekerId === application.seekerId;
             const waiting = application.status === "invited";
@@ -231,10 +304,17 @@ export default async function ProjectPage({
                     <p className="font-semibold"><Link className="hover:text-emerald-800" href={`/talent/${application.seekerId}`}>{application.seeker.name}</Link></p>
                     <p className="text-sm text-slate-500">{application.seeker.seeker?.headline || "Talent"}</p>
                     <p className="text-xs font-medium text-emerald-800">{reason}</p>
+                    {application.quoteMinor != null ? <p className="text-sm">Preferred pay <ProjectMoney amountMinor={application.quoteMinor} currency={project.currency} /></p> : null}
                   </div>
                   {status === "open" && !waiting && award.allowed ? (
-                    <form action={`/api/projects/${project.slug}/accept`} method="post">
+                    <form action={`/api/projects/${project.slug}/accept`} method="post" className="grid gap-2">
                       <input type="hidden" name="seekerId" value={application.seekerId} />
+                      {projectDepositMinor(application.quoteMinor ?? project.budgetMinor) > 0 ? (
+                        <label className="flex items-start gap-2 text-sm">
+                          <input type="checkbox" name="payDeposit" value="1" />
+                          <span>Pay 10% of the agreed wage now (<ProjectMoney amountMinor={projectDepositMinor(application.quoteMinor ?? project.budgetMinor)} currency={project.currency} />). It is released when the project is 30% complete. The rest is paid when the work is done.</span>
+                        </label>
+                      ) : null}
                       <button className="button-primary min-h-11 rounded-xl px-4 text-sm font-semibold">Accept</button>
                     </form>
                   ) : status === "open" && !waiting ? (

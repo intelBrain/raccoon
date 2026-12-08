@@ -49,6 +49,7 @@ model User {
   reviewsAuthored Review[] @relation("ReviewAuthor")
   reviewsAbout    Review[] @relation("ReviewSubject")
   payments       Payment[]
+  successFees    SuccessFee[]
   subscriptions  Subscription[]
   employerInvites EmployerInvite[] @relation("EmployerInvitesCreated")
   departmentLoginEmailsCreated DepartmentLoginIdentity[] @relation("DepartmentLoginEmailCreator")
@@ -69,6 +70,9 @@ model User {
   disputesOpened Dispute[] @relation("DisputeOpener")
   disputesResolved Dispute[] @relation("DisputeResolver")
   escrowsReleased ProjectEscrow[] @relation("EscrowReleasedByAdmin")
+  platformFeedback PlatformFeedback?
+  projectTeamMemberships ProjectTeamMember[]
+  teamOutcomeCredits TeamOutcomeCredit[]
 }
 
 model Session {
@@ -119,6 +123,7 @@ model SeekerProfile {
   verifiedAt         DateTime?
   publicProfile      Boolean @default(true)
   anonymizedApply    Boolean @default(false)
+  careerStage        String  @default("professional")
   user               User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
@@ -167,6 +172,8 @@ model Job {
   remote          String   @default("onsite")
   jobType         String   @default("full-time")
   experienceLevel String   @default("mid")
+  responseHours   Int?
+  openToFirstProject Boolean @default(false)
   salaryMin       Int?
   salaryMax       Int?
   currency        String   @default("USD")
@@ -297,6 +304,28 @@ model Payment {
   opsResolvedAt   DateTime?
   user            User     @relation(fields: [userId], references: [id])
   connection      Connection? @relation(fields: [connectionId], references: [id])
+  successFeeId    String?  @unique
+  successFee      SuccessFee? @relation(fields: [successFeeId], references: [id])
+}
+
+model SuccessFee {
+  id          String    @id @default(cuid())
+  seekerId    String
+  employerId  String
+  targetKind  String
+  targetId    String
+  label       String
+  paidMinor   Int
+  feeMinor    Int
+  currency    String
+  status      String    @default("due")
+  paidAt      DateTime?
+  createdAt   DateTime  @default(now())
+  seeker      User      @relation(fields: [seekerId], references: [id])
+  payment     Payment?
+
+  @@unique([seekerId, targetKind, targetId])
+  @@index([seekerId, status])
 }
 
 model Subscription {
@@ -457,7 +486,10 @@ model Project {
   deliverables        String
   skills              String    @default("[]")
   timeline            String
+  responseHours       Int?
   budgetMinor         Int
+  budgetMinMinor      Int?
+  budgetMaxMinor      Int?
   currency            String
   deadlineAt          DateTime?
   status              String    @default("open")
@@ -468,6 +500,10 @@ model Project {
   seekerOutcomeNote   String?
   completedAt         DateTime?
   cancelledAt         DateTime?
+  teamSize            Int       @default(1)
+  paymentSplit        String    @default("leader")
+  experienceFit       String    @default("any")
+  showTeamNames       Boolean   @default(true)
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
   employer            User      @relation("EmployerProjects", fields: [employerId], references: [id], onDelete: Restrict)
@@ -481,6 +517,7 @@ model Project {
   reviews             ProjectReview[]
   connections         Connection[]
   disputes            Dispute[]
+  teamMembers         ProjectTeamMember[]
 
   @@index([employerId, createdAt])
   @@index([status, createdAt])
@@ -491,14 +528,41 @@ model ProjectApplication {
   id        String    @id @default(cuid())
   projectId String
   seekerId  String
-  status    String    @default("applied")
-  invitedAt DateTime?
-  createdAt DateTime  @default(now())
+  status     String    @default("applied")
+  quoteMinor Int?
+  invitedAt  DateTime?
+  createdAt  DateTime  @default(now())
   project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   seeker    User     @relation(fields: [seekerId], references: [id], onDelete: Cascade)
 
   @@unique([projectId, seekerId])
   @@index([seekerId, createdAt])
+}
+
+model ProjectTeamMember {
+  id        String   @id @default(cuid())
+  projectId String
+  userId    String
+  role      String   @default("member")
+  status    String   @default("invited")
+  createdAt DateTime @default(now())
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([userId, status])
+}
+
+model TeamOutcomeCredit {
+  id              String   @id @default(cuid())
+  portfolioItemId String
+  seekerId        String
+  createdAt       DateTime @default(now())
+  portfolioItem   PortfolioItem @relation(fields: [portfolioItemId], references: [id], onDelete: Cascade)
+  seeker          User     @relation(fields: [seekerId], references: [id], onDelete: Cascade)
+
+  @@unique([portfolioItemId, seekerId])
+  @@index([seekerId])
 }
 
 model ProjectMessage {
@@ -536,6 +600,9 @@ model ProjectEscrow {
   status              String    @default("awaiting_payment")
   amountMinor         Int
   currency            String
+  depositMinor        Int?
+  depositStatus       String?
+  depositRef          String?   @unique
   providerRef         String?   @unique
   providerConfirmedAt DateTime?
   releasedAt          DateTime?
@@ -561,11 +628,13 @@ model PortfolioItem {
   skills              String   @default("[]")
   deliverablesSummary String
   outcomeSummary      String   @default("")
+  teamLabel           String   @default("")
   verificationRevoked Boolean  @default(false)
   completedAt         DateTime
   createdAt           DateTime @default(now())
   seeker              User     @relation(fields: [seekerId], references: [id], onDelete: Cascade)
   project             Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  teamCredits         TeamOutcomeCredit[]
 
   @@index([seekerId, completedAt])
   @@index([completedAt])
@@ -649,4 +718,31 @@ model Dispute {
 
   @@index([status, createdAt])
   @@index([projectId, createdAt])
+}
+
+model PlatformFeedback {
+  id         String    @id @default(cuid())
+  userId     String    @unique
+  role       String
+  stars      Int
+  quote      String
+  status     String    @default("pending")
+  reviewedBy String?
+  reviewedAt DateTime?
+  createdAt  DateTime  @default(now())
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+}
+
+model HeroPhoto {
+  id         String   @id @default(cuid())
+  kind       String
+  builtinKey String?  @unique
+  mimeType   String?
+  bytes      Bytes?
+  createdAt  DateTime @default(now())
+  createdBy  String?
+
+  @@index([kind, createdAt])
 }

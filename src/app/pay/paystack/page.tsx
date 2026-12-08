@@ -27,10 +27,10 @@ export default async function PaystackPayPage({
   return (
     <div className="pay-page mx-auto max-w-lg">
       <Card>
-        <p className="eyebrow-label">PAYSTACK</p>
+        <p className="eyebrow-label">DIRECT CONNECT</p>
         <h1 className="mt-2 text-2xl font-semibold">Direct Connect payment</h1>
         <p className="mt-2 text-sm text-slate-500">
-          Pay {amount} for {payment.connection?.job?.title} on Paystack. Raccoon never asks for your PIN or card number.
+          Pay {amount} for {payment.connection?.job?.title}. Raccoon never asks for your PIN or card number.
         </p>
         <PaymentPhases
           connectionId={payment.connectionId ?? ""}

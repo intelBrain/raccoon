@@ -7,8 +7,8 @@ import { parseSocialLinksInput } from "@/lib/social-settings";
 import { saveSocialLinks } from "@/lib/social";
 import { parseHomepageStats } from "@/lib/homepage-stats";
 import { saveHomepageStats } from "@/lib/homepage-stats-store";
-import { parseHomepageHeader } from "@/lib/homepage-header";
-import { saveHomepageHeader } from "@/lib/homepage-header-store";
+import { parseHomepageCopy, parseHomepageHeader } from "@/lib/homepage-header";
+import { getHomepagePresentation, saveHomepageHeader } from "@/lib/homepage-header-store";
 
 export async function POST(request: NextRequest) {
   if (!hasSameOrigin(request)) {
@@ -59,14 +59,20 @@ export async function POST(request: NextRequest) {
   }
   if ("homepageHeader" in settings) {
     if (!isPlatformAdmin(actor)) {
-      return NextResponse.json({ error: "Only the platform administrator can edit the homepage header." }, { status: 403 });
+      return NextResponse.json({ error: "Only the platform administrator can edit the homepage." }, { status: 403 });
     }
     const homepageHeader = parseHomepageHeader(settings.homepageHeader);
     if (!homepageHeader) {
       return NextResponse.json({ error: "Enter a plain-text homepage header of 120 characters or fewer, or leave it blank to use the default sentence." }, { status: 400 });
     }
-    const saved = await saveHomepageHeader(homepageHeader, actor.id);
-    return NextResponse.json({ homepageHeader: saved }, { headers: { "Cache-Control": "no-store" } });
+    const headerRecord = settings.homepageHeader;
+    const postedCopy = headerRecord && typeof headerRecord === "object" && !Array.isArray(headerRecord) && "copy" in headerRecord;
+    const homepageCopy = postedCopy ? parseHomepageCopy(headerRecord) : (await getHomepagePresentation()).copy;
+    if (!homepageCopy) {
+      return NextResponse.json({ error: "Enter plain text for each homepage line, or leave a line blank to use the default. HTML is not accepted." }, { status: 400 });
+    }
+    const saved = await saveHomepageHeader(homepageHeader, homepageCopy, actor.id);
+    return NextResponse.json({ homepageHeader: saved.header, homepageCopy: saved.copy }, { headers: { "Cache-Control": "no-store" } });
   }
   return NextResponse.json({ error: "No supported site setting was provided." }, { status: 400 });
 }

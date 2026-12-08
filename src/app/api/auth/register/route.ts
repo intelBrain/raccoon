@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { registerUser, setSessionCookie } from "@/lib/auth";
 import { randomToken, sha256 } from "@/lib/crypto";
 import { prisma } from "@/lib/db";
+import { postProjectReturn } from "@/lib/post-project-return";
 import { redirectToPath } from "@/lib/request-origin";
 
 export async function POST(request: NextRequest) {
@@ -35,10 +36,15 @@ export async function POST(request: NextRequest) {
       },
     });
     await setSessionCookie(token);
-    const dest = user.role === "employer" ? "/employer" : "/seeker";
+    const composer = user.role === "employer" ? postProjectReturn(String(form.get("redirectTo") || "")) : null;
+    const dest = composer ?? (user.role === "employer" ? "/employer" : "/seeker/skills");
     return redirectToPath(dest);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not register";
-    return redirectToPath(`/register?error=${encodeURIComponent(message)}`);
+    const params = new URLSearchParams({ error: message });
+    if (String(form.get("role") || "") === "employer") params.set("role", "employer");
+    const composer = postProjectReturn(String(form.get("redirectTo") || ""));
+    if (composer) params.set("redirectTo", composer);
+    return redirectToPath(`/register?${params}`);
   }
 }

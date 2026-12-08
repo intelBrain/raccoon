@@ -78,6 +78,7 @@ export function parseCsvJobs(text: string, defaultCurrency = "USD"): ParsedJobIn
         remote: row.remote,
         experienceLevel: row.experience,
         sourceUrl: row.sourceurl,
+        responseHours: row.responsehours || "72",
       }, defaultCurrency);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Invalid job details.";

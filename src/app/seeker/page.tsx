@@ -12,12 +12,49 @@ import { SkillGraph } from "@/components/skill-graph";
 import { APPLICATION_STAGES } from "@/lib/application-policy";
 import { SeekerRecruitmentTasks } from "@/components/seeker-recruitment-tasks";
 import { DocumentUploadForm } from "@/components/document-upload-form";
-import { KycDocumentPanel } from "@/components/kyc-document-panel";
+import { ExampleApplicationList, ExampleConnection, ExampleOutcomeCards, ExampleSavedBusiness } from "@/components/example-cards";
 import { SuggestedProjects } from "@/components/suggested-projects";
 import { VerifiedPortfolio } from "@/components/verified-portfolio";
 import { asEscrowStatus, asProjectStatus, escrowStatusLabel, formatProjectMoney, nextProjectAction, paystackIsConfigured, projectStatusLabel, reviewAggregate, savedTimeZone, verifiedSkillGraph } from "@/lib/project-loop";
+import { RateUs } from "@/components/rate-us";
+import { CareerPath } from "@/components/career-path";
+import { careerStageLabel, pathwayProgress } from "@/lib/pathways";
+import { contextualNudge } from "@/lib/delivery";
+import { getPathwaySettings } from "@/lib/pathways-store";
+import { getContactEmails } from "@/lib/contacts";
+import { ratingForUser } from "@/lib/platform-feedback";
+import { alertLabel, parseAlertQuery } from "@/lib/job-watch";
+import { letterPreview } from "@/lib/cover-letter";
+import { EscrowBoard } from "@/components/escrow-board";
+import { EscrowMoneyAccounts } from "@/components/escrow-rail-fields";
+import { readEscrowMoney } from "@/lib/escrow-rails";
+import { XAnalytics } from "@/components/x-analytics";
+import { activityChart, breakdownRows } from "@/lib/workspace-analytics";
 
 export const dynamic = "force-dynamic";
+
+function projectTone(status: string) {
+  if (status === "completed") return "is-good";
+  if (status === "cancelled") return "is-issue";
+  return "is-pending";
+}
+
+function escrowTone(status: string) {
+  if (status === "released") return "is-good";
+  if (status === "failed") return "is-issue";
+  return "is-pending";
+}
+
+function applicationTone(stage: string) {
+  if (stage === "rejected") return "is-issue";
+  if (stage === "hired") return "is-good";
+  return "is-pending";
+}
+
+function connectionTone(status: string) {
+  if (status === "active" || status === "hired") return "is-good";
+  return "is-pending";
+}
 
 export default async function SeekerHome({
   searchParams,
@@ -34,7 +71,11 @@ export default async function SeekerHome({
     kyc?: string;
     kycError?: string;
     profileError?: string;
+    skills?: string;
     saved?: string;
+    fee?: string;
+    error?: string;
+    money?: string;
   }>;
 }) {
   const query = await searchParams;
@@ -42,13 +83,15 @@ export default async function SeekerHome({
   if (!user) redirect("/login");
   if (user.role === "admin" && !isPlatformAdmin(user)) redirect("/admin/departments");
   if (user.role !== "seeker" && !isPlatformAdmin(user)) redirect("/employer");
-  const [applications, connections, notes, wallet, stripePayment, kycDocuments] = await Promise.all([
+  const rating = user.role === "seeker" ? await ratingForUser(user.id) : null;
+  const contacts = getContactEmails();
+  const [applications, connections, notes, wallet, stripePayment] = await Promise.all([
     prisma.application.findMany({
       where: { seekerId: user.id },
       include: { job: { include: { employer: { include: { employer: true } } } }, recruitmentTasks: { orderBy: { createdAt: "desc" } } },
       orderBy: { createdAt: "desc" },
     }),
-    prisma.connection.findMany({ where: { seekerId: user.id }, include: { job: true, employer: true } }),
+    prisma.connection.findMany({ where: { seekerId: user.id }, include: { job: true, employer: true, project: { select: { title: true, slug: true } } } }),
     prisma.notification.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, take: 8 }),
     prisma.wallet.findUnique({ where: { userId: user.id } }),
     query.payment === "success" && query.session_id
@@ -61,18 +104,34 @@ export default async function SeekerHome({
           select: { status: true },
         })
       : Promise.resolve(null),
-    prisma.kycDocument.findMany({
-      where: { ownerUserId: user.id },
-      select: { id: true, kind: true, filename: true, storagePath: true, status: true, createdAt: true },
-      orderBy: { createdAt: "desc" },
-    }),
   ]);
   const verification = user.role === "seeker" ? await refreshSeekerVerification(user.id) : null;
-  const [verifiedProjects, savedBusinesses, reviewRows, projectApplications] = await Promise.all([
+  const [verifiedOwn, creditedCards, savedBusinesses, savedRoles, roleAlerts, coverLetters, successFees, reviewRows, projectApplications, teamSeats, pathways] = await Promise.all([
     prisma.portfolioItem.findMany({ where: { seekerId: user.id }, orderBy: { completedAt: "desc" } }),
+    prisma.portfolioItem.findMany({
+      where: { teamCredits: { some: { seekerId: user.id } }, NOT: { seekerId: user.id } },
+      orderBy: { completedAt: "desc" },
+    }),
     prisma.savedBusiness.findMany({
       where: { seekerId: user.id },
       include: { employer: { include: { employer: true } } },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.savedJob.findMany({
+      where: { userId: user.id, job: { deletedAt: null } },
+      include: { job: { select: { id: true, slug: true, title: true, location: true, status: true } } },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.jobAlert.findMany({
+      where: { userId: user.id },
+      orderBy: { id: "desc" },
+    }),
+    prisma.coverLetterTemplate.findMany({
+      where: { userId: user.id },
+      orderBy: { name: "asc" },
+    }),
+    prisma.successFee.findMany({
+      where: { seekerId: user.id, status: { not: "paid" } },
       orderBy: { createdAt: "desc" },
     }),
     prisma.projectReview.findMany({
@@ -81,10 +140,17 @@ export default async function SeekerHome({
     }),
     prisma.projectApplication.findMany({
       where: { seekerId: user.id },
-      include: { project: { include: { escrow: { select: { status: true } }, employer: { include: { employer: true } } } } },
+      include: { project: { include: { escrow: { select: { status: true, amountMinor: true, currency: true } }, employer: { include: { employer: true } } } } },
       orderBy: { createdAt: "desc" },
     }),
+    prisma.projectTeamMember.findMany({
+      where: { userId: user.id, status: { in: ["active", "invited"] } },
+      include: { project: { select: { id: true, slug: true, title: true, status: true } } },
+      orderBy: { createdAt: "desc" },
+    }),
+    getPathwaySettings(),
   ]);
+  const verifiedProjects = [...verifiedOwn, ...creditedCards];
   const skills = parseJson<string[]>(user.seeker?.skills ?? "[]", []);
   const zone = savedTimeZone(user.attributes);
   const paymentConfigured = paystackIsConfigured(process.env.PAYSTACK_SECRET_KEY);
@@ -94,83 +160,255 @@ export default async function SeekerHome({
   const projects = parseJson<{ title: string; summary: string; link: string }[]>(user.seeker?.projectsJson ?? "[]", []);
   const sampleReady = projects.some((project) => hasSampleProject(project.title, project.summary));
   const verified = user.role === "seeker" ? Boolean(verification?.verified) : isAccountVerified(user);
-  const paidConnect = connections.some((item) => item.paidAt && (item.status === "active" || item.status === "hired"));
+  const paidConnect = connections.some((item) => item.paidAt && (item.status === "held" || item.status === "active" || item.status === "hired"));
   const publicProjects = verifiedProjects.filter((item) => !item.verificationRevoked);
+  const stage = user.seeker?.careerStage ?? "professional";
+  const guided = pathways.studentPath && (stage === "student" || stage === "early-career");
+  const progress = pathwayProgress({
+    projectsStarted: projectApplications.some((item) => item.project.acceptedSeekerId === user.id) || teamSeats.some((seat) => seat.status === "active") ? 1 : 0,
+    verifiedCards: publicProjects.length,
+  });
+  const firstJobs = pathways.firstJobs && publicProjects.length >= 1 && publicProjects.length <= 2
+    ? await prisma.job.findMany({
+        where: {
+          status: "open",
+          deletedAt: null,
+          OR: [{ openToFirstProject: true }, { experienceLevel: { in: ["intern", "junior"] } }],
+        },
+        select: { id: true, slug: true, title: true, experienceLevel: true },
+        orderBy: { createdAt: "desc" },
+        take: 3,
+      })
+    : [];
   const skillGraph = verifiedSkillGraph(verifiedProjects.map((item) => ({ skills: parseJson<string[]>(item.skills, []), completed: true, released: true, revoked: item.verificationRevoked })));
   const reviewSignal = reviewAggregate(reviewRows.map((review) => ({ ...review, completed: true, released: true })));
   const recruitmentTasks = applications.flatMap((application) =>
     application.recruitmentTasks.map((task) => ({ ...task, jobTitle: application.job.title })),
   );
+  const activeProject = projectApplications.find((item) => item.project.acceptedSeekerId === user.id && item.project.status !== "completed" && item.project.status !== "cancelled");
+  const nudge = contextualNudge({
+    pendingInviteHref: null,
+    firstCardHref: publicProjects.length === 1 ? `/portfolio/${publicProjects[0]?.id}/ready` : null,
+    verifiedCards: publicProjects.length,
+  });
+  const nextStep = skills.length === 0
+    ? { href: "/seeker/skills", label: "Choose your skills", detail: "Pick up to 20. Businesses see them on your profile, and they match you to roles and projects." }
+    : !sampleReady
+    ? { href: "#seeker-profile", label: "Add a sample project", detail: "Name something you built and what it did." }
+    : !hasSkillFit(skillFit)
+        ? { href: "#seeker-profile", label: "Add three reasons", detail: "Three different results, each at least 12 characters." }
+        : !paidConnect
+          ? { href: "/jobs", label: "Open Direct Connect", detail: "Pay the Direct Connect fee before a role can be awarded. An identity document is not required." }
+          : activeProject
+            ? { href: `/projects/${activeProject.project.slug}/workspace`, label: "Open your project", detail: activeProject.project.title }
+            : { href: "/projects", label: "Browse projects", detail: "Apply in one click. A verified card follows a completed, paid project." };
+  const talentActivity = activityChart([
+    { id: "applications", label: "Applications", dates: applications.map((item) => item.createdAt) },
+    { id: "projects", label: "Project applications", dates: projectApplications.map((item) => item.createdAt) },
+    { id: "connects", label: "Direct Connects", dates: connections.map((item) => item.paidAt) },
+    { id: "saved", label: "Saved roles", dates: savedRoles.map((item) => item.createdAt) },
+  ]);
 
   return (
     <div className="seeker-workspace dashboard-page">
-      <header className="workspace-hero flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="flex flex-wrap items-center gap-2 text-3xl font-semibold tracking-tight">
-            <span>Seeker workspace</span>
-            {verified ? <VerifiedBadge /> : null}
-          </h1>
-          {!verified ? (
-            <p className="mt-2 text-sm text-amber-800">
-              Green checkmark: a sample project{sampleReady ? " ✓" : ""}, a CV{user.seeker?.resumePath ? " ✓" : ""}, three skill points{hasSkillFit(skillFit) ? " ✓" : ""}, and a paid Direct Connect{paidConnect ? " ✓" : ""}. An identity document is not required.
-            </p>
-          ) : null}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button href="/projects" className="promise-cta">Find projects</Button>
-          <Button href="/jobs" variant="ghost" className="promise-cta">Find jobs</Button>
+      <header className="workspace-hero">
+        <p className="text-sm text-slate-500">Your work</p>
+        <h1 className="mt-1 flex flex-wrap items-center gap-2 text-3xl font-semibold tracking-tight">
+          <span>{nextStep.label}</span>
+          {verified ? <VerifiedBadge /> : null}
+        </h1>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">{nextStep.detail}</p>
+        <div className="dashboard-hero-actions">
+          <Button href={nextStep.href}>{nextStep.label}</Button>
+          <Link className="quiet-link text-sm" href="/projects">Projects</Link>
+          <Link className="quiet-link text-sm" href="/jobs">Jobs</Link>
         </div>
       </header>
-      <nav className="dashboard-section-nav" aria-label="Seeker dashboard sections">
-        <Link href="#seeker-overview">Overview</Link>
+      <p id="seeker-overview" className="dashboard-summary" aria-label="Your job search overview">
+        <span><strong>{applications.length.toLocaleString()}</strong> applications</span>
+        <span><strong>{connections.filter((item) => item.status === "active").length.toLocaleString()}</strong> active Direct Connects</span>
+        <span><strong>{user.seeker?.completeness ?? 0}%</strong> profile</span>
+        <span><strong>{wallet?.balance ?? 0} {wallet?.currency ?? ""}</strong> wallet</span>
+      </p>
+      <nav className="dashboard-section-nav" aria-label="Work sections">
+        <Link href="#seeker-skills">Skills</Link>
+        <Link href="#seeker-analytics">Analytics</Link>
+        <Link href="#seeker-projects">Portfolio</Link>
         <Link href="#seeker-profile-checklist">Checklist</Link>
+        <Link href="#seeker-saved-roles">Saved roles</Link>
+        <Link href="#seeker-alerts">Alerts</Link>
+        <Link href="#seeker-fees">Fees</Link>
+        <Link href="#seeker-letters">Letters</Link>
         <Link href="#seeker-applications">Applications</Link>
-        <Link href="#seeker-projects">Projects</Link>
         <Link href="#seeker-connections">Direct Connect</Link>
-        <Link href="#seeker-next-steps">Interviews &amp; onboarding</Link>
         <Link href="#seeker-cv">CV</Link>
         <Link href="#seeker-profile">Profile</Link>
         <Link href="#seeker-inbox">Inbox</Link>
-        {user.role === "seeker" && <>
-          <a download href="/api/reports/seeker?format=xlsx">Download Excel report</a>
-          <a download href="/api/reports/seeker?format=pdf">Download PDF report</a>
-        </>}
+        {user.role === "seeker" ? <a download href="/api/reports/seeker?format=xlsx">Excel</a> : null}
+        {user.role === "seeker" ? <a download href="/api/reports/seeker?format=pdf">PDF</a> : null}
       </nav>
-      <section id="seeker-overview" aria-label="Your job search overview" className="dashboard-metrics-grid grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <WorkspaceStat label="Applications" value={applications.length.toLocaleString()} detail="Across all roles" />
-        <WorkspaceStat label="Direct connects" value={connections.length.toLocaleString()} detail={`${connections.filter((item) => item.status === "active").length} active`} />
-        <WorkspaceStat label="Profile ready" value={`${user.seeker?.completeness ?? 0}%`} detail="Complete your profile to stand out" />
-        <WorkspaceStat label="Wallet balance" value={`${wallet?.balance ?? 0} ${wallet?.currency ?? ""}`} detail="Available for direct connects" />
+      {user.role === "seeker" ? <EscrowMoneyAccounts {...readEscrowMoney(user.attributes)} /> : null}
+      <section id="seeker-escrow" className="surface-card grid gap-3">
+        <h2 className="text-lg font-semibold">Direct Connect fee</h2>
+        {connections.some((item) => item.status === "awaiting_confirmation" || item.status === "awaiting_release") ? connections.filter((item) => item.status === "awaiting_confirmation" || item.status === "awaiting_release").map((item) => (
+          <article key={item.id} className="grid gap-2">
+            <p className="text-sm">{item.job?.title ?? item.project?.title ?? "Direct Connect"} · {(item.feeMinor / 100).toFixed(2)} {item.currency}</p>
+            {item.status === "awaiting_confirmation" ? <p className="text-sm text-slate-600">Fee received. Waiting for the platform to confirm it.</p> : (
+              <form action="/api/connections/release" method="post">
+                <input type="hidden" name="connectionId" value={item.id} />
+                <p className="mb-2 text-sm">Your application is ready. Release this fee to the platform account.</p>
+                <button className="button-primary min-h-11 rounded-full px-4 text-sm" type="submit">Release to platform</button>
+              </form>
+            )}
+          </article>
+        )) : <p className="text-sm text-slate-600">No fee is waiting. After you pay, a platform admin confirms it and you release it into the platform account.</p>}
+      </section>
+      <EscrowBoard
+        title="Work escrow"
+        note="Project pay from a business stays held until you deliver the work. A Direct Connect fee reaches the platform account only after you release it."
+        rows={projectApplications.flatMap((application) => application.project.escrow ? [{
+          id: application.project.id,
+          label: application.project.title,
+          status: asEscrowStatus(application.project.escrow.status),
+          amount: formatProjectMoney(application.project.escrow.amountMinor, application.project.escrow.currency),
+          href: `/projects/${application.project.slug}`,
+        }] : [])}
+      />
+      <section id="seeker-skills" className="surface-card grid gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold">Featured skills</h2>
+          <Link className="button-primary min-h-11 rounded-full px-4 text-sm" href="/seeker/skills">{skills.length ? "Edit skills" : "Choose skills"}</Link>
+        </div>
+        {query.skills === "saved" ? <p role="status" className="text-sm text-emerald-700">Skills saved. Businesses can see them on your profile.</p> : null}
+        {skills.length ? (
+          <ul className="skill-chip-list">
+            {skills.map((skill) => <li key={skill}>{skill}</li>)}
+          </ul>
+        ) : <p className="text-sm text-slate-600">Choose up to 20 skills for your bio.</p>}
+      </section>
+      {query.applied ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Application submitted. Follow each next step here.</p> : null}
+      {query.payment === "mpesa-submitted" ? (
+        <p role="status" className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-800">M-Pesa collection is no longer available. Pay the Direct Connect fee.</p>
+      ) : null}
+      {query.payment === "mpesa-confirmed" || query.payment === "paystack-confirmed" ? (
+        <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Your payment is confirmed and Direct Connect is active.</p>
+      ) : null}
+      {query.payment === "success" ? (
+        stripePayment?.status === "succeeded"
+          ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Your card payment is confirmed and Direct Connect is active.</p>
+          : <p role="status" className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-800">Stripe returned you to Raccoon. We&apos;re securely confirming your payment; refresh this page shortly if your connection has not appeared.</p>
+      ) : null}
+      {query.taskError ? <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{query.taskError}</p> : null}
+      {query.task ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Your recruitment step has been submitted.</p> : null}
+      {query.saved === "1" ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Business saved.</p> : null}
+      {query.saved === "removed" ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Saved business removed.</p> : null}
+      {query.saved === "role-removed" ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Saved role removed.</p> : null}
+      {query.saved === "alert-removed" ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Role alert removed.</p> : null}
+      {query.saved === "letter" ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Cover letter saved. Choose it when you apply.</p> : null}
+      {query.saved === "letter-removed" ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Cover letter removed.</p> : null}
+      {query.saved === "letter-name" ? <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">You already have a letter with that name.</p> : null}
+      {query.saved === "letter-limit" ? <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">You can keep up to 8 cover letters. Remove one to add another.</p> : null}
+      {query.saved === "letter-invalid" ? <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">Name the letter in 2 to 60 characters and write at least 20 characters.</p> : null}
+      {query.saved === "letter-talent" ? <p role="status" className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">Cover letters are available on talent accounts.</p> : null}
+      {query.fee === "paid" ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">The 5% fee is paid.</p> : null}
+      {query.fee === "unconfigured" ? <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">The 5% fee is due, and payment collection is not configured yet.</p> : null}
+      {query.fee === "error" ? <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">The 5% fee could not be started.</p> : null}
+      {query.fee === "held" ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">The Direct Connect fee is now in the platform account.</p> : null}
+      {query.money === "saved" ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Escrow account saved.</p> : null}
+      {query.money && query.money !== "saved" ? <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{query.money.slice(0, 180)}</p> : null}
+      {query.error ? <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{query.error.slice(0, 180)}</p> : null}
+      <section id="seeker-analytics" className="dashboard-group dashboard-analytics" aria-labelledby="seeker-analytics-title">
+        <h2 id="seeker-analytics-title" className="dashboard-group-title">Analytics</h2>
+        <XAnalytics
+          chartId="seeker-analytics-chart"
+          title="Your last 14 days"
+          points={talentActivity.points}
+          metrics={[
+            ...talentActivity.metrics,
+            { id: "profile", label: "Profile", value: user.seeker?.completeness ?? 0, display: `${user.seeker?.completeness ?? 0}%`, detail: "Profile completeness" },
+            { id: "fees", label: "Fees due", value: successFees.length, detail: "5% fees waiting for payment" },
+          ]}
+          panels={[
+            { title: "Applications", rows: breakdownRows(applications.map((item) => item.stage), [...APPLICATION_STAGES]) },
+            { title: "Projects", rows: breakdownRows(projectApplications.map((item) => item.project.status), ["open", "accepted", "in_progress", "completed", "cancelled"]) },
+            { title: "Direct Connect", rows: breakdownRows(connections.map((item) => item.status)) },
+          ]}
+        />
       </section>
       <section id="seeker-projects" className="dashboard-group seeker-projects-lead" aria-labelledby="seeker-projects-title">
         <h2 id="seeker-projects-title" className="dashboard-group-title">Projects</h2>
+        {nudge ? <p className="context-nudge"><Link className="quiet-link" href={nudge.href}>{nudge.text}</Link></p> : null}
+        {guided ? <CareerPath stageLabel={careerStageLabel(stage)} steps={progress.steps} next={progress.next} /> : null}
+        {teamSeats.length ? (
+          <Card className="workspace-panel">
+            <h2 className="text-lg font-semibold">Your teams</h2>
+            <ul className="mt-3 grid gap-2">
+              {teamSeats.map((seat) => (
+                <li key={seat.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <span>{seat.project.title}</span>
+                  {seat.status === "invited" ? (
+                    <form action={`/api/projects/${seat.project.slug}/team/accept`} method="post">
+                      <button className="button-primary min-h-11 rounded-xl px-4 text-sm font-semibold" type="submit">Accept invitation</button>
+                    </form>
+                  ) : (
+                    <Link className="quiet-link" href={`/projects/${seat.project.slug}/workspace`}>Open workspace</Link>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </Card>
+        ) : null}
         <Card className="workspace-panel">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-lg font-semibold">Verified portfolio</h2>
-              <p className="mt-1 text-sm text-slate-500">Share a card after a project is completed and Paystack releases the payment. Employers see these cards when they review applicants.</p>
+              <p className="mt-1 text-sm text-slate-500">Employers see these cards when they review applicants.</p>
             </div>
-            <Button href="/projects" variant="ghost">Find projects</Button>
+            {publicProjects.length > 0 ? <Link href="/projects" className="quiet-link text-sm">Browse projects</Link> : null}
           </div>
           <VerifiedPortfolio items={publicProjects} timeZone={zone} limit={0} />
           {publicProjects.length === 0 ? (
-            <div className="empty-state mt-4">
-              <h3>Your portfolio is ready to grow</h3>
-              <p>A verified card appears after both sides mark a project complete and Paystack confirms the same charge. Apply to an open project to start.</p>
-              <Button href="/projects">Browse projects</Button>
+            <div className="mt-4 grid gap-3">
+              <ExampleOutcomeCards note={pathways.studentPath && (user.seeker?.careerStage === "student" || user.seeker?.careerStage === "early-career") ? "Complete your first project to earn a verified Outcome Card." : "A real card appears after both sides mark a project complete and Direct Connect confirms the charge."} />
+              <Button href="/projects" className="w-full sm:w-auto">Browse projects</Button>
             </div>
           ) : null}
           {publicProjects.length !== verifiedProjects.length ? <p className="mt-3 text-sm text-slate-600">Some cards are hidden because verification was revoked. They are not counted in the skill graph.</p> : null}
-          <h3 className="mt-4 text-base font-semibold">Verified skills</h3>
-          <SkillGraph skills={skillGraph} />
-          <h3 className="mt-4 text-base font-semibold">Reviews</h3>
-          <ReviewSignal {...reviewSignal} />
-          <SuggestedProjects
-            seekerSkills={skills}
-            portfolioSkills={publicProjects.map((item) => parseJson<string[]>(item.skills, []))}
-          />
-          {projectApplications.length ? (
-            <ul className="mt-4 divide-y divide-slate-200">
+          {firstJobs.length ? (
+            <div className="mt-4 grid gap-2">
+              <h3 className="text-base font-semibold">Roles open to a first verified project</h3>
+              <Link className="quiet-link text-sm" href="/jobs?junior=1">See junior-friendly roles</Link>
+              {firstJobs.map((job) => (
+                <Link key={job.id} className="quiet-link text-sm" href={`/jobs/${job.slug}`}>{job.title}</Link>
+              ))}
+            </div>
+          ) : null}
+        </Card>
+        {skillGraph.length || reviewSignal.count ? (
+          <div className="dashboard-split">
+            {skillGraph.length ? (
+              <Card className="workspace-panel">
+                <h3 className="text-base font-semibold">Verified skills</h3>
+                <div className="mt-3"><SkillGraph skills={skillGraph} /></div>
+              </Card>
+            ) : null}
+            {reviewSignal.count ? (
+              <Card className="workspace-panel">
+                <h3 className="text-base font-semibold">Reviews</h3>
+                <div className="mt-3"><ReviewSignal {...reviewSignal} /></div>
+              </Card>
+            ) : null}
+          </div>
+        ) : null}
+        <SuggestedProjects
+          seekerSkills={skills}
+          portfolioSkills={publicProjects.map((item) => parseJson<string[]>(item.skills, []))}
+          stage={stage}
+        />
+        {projectApplications.length ? (
+          <Card className="workspace-panel">
+            <h3 className="text-base font-semibold">Your projects</h3>
+            <ul className="scan-list">
               {projectApplications.map((application) => {
                 const openWorkspace = application.project.acceptedSeekerId === user.id;
                 const projectStatus = asProjectStatus(application.project.status);
@@ -186,67 +424,34 @@ export default async function SeekerHome({
                   paymentConfigured,
                 });
                 return (
-                  <li key={application.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
-                    <span>
-                      <Link className="font-semibold hover:text-emerald-800" href={openWorkspace ? `/projects/${application.project.slug}/workspace` : `/projects/${application.project.slug}`}>{application.project.title}</Link>
-                      <span className="mt-1 block text-xs text-slate-500">
-                        {application.project.employer.employer?.companyName ?? application.project.employer.name} · {projectStatusLabel(projectStatus)} · {formatProjectMoney(application.project.budgetMinor, application.project.currency)}{application.project.escrow ? ` · ${escrowStatusLabel(asEscrowStatus(application.project.escrow.status))}` : ""}
+                  <li key={application.id} className="scan-row">
+                    <span className="scan-row-main">
+                      <Link className="scan-row-title" href={openWorkspace ? `/projects/${application.project.slug}/workspace` : `/projects/${application.project.slug}`}>{application.project.title}</Link>
+                      <span className="scan-row-meta">
+                        {application.project.employer.employer?.companyName ?? application.project.employer.name} · {formatProjectMoney(application.project.budgetMinor, application.project.currency)}
                       </span>
-                      <span className="mt-1 block text-xs text-slate-700">{next}</span>
+                      <span className="scan-row-next">{next}</span>
+                    </span>
+                    <span className="scan-row-badges">
+                      <span className={`status-badge ${projectTone(projectStatus)}`}>{projectStatusLabel(projectStatus)}</span>
+                      {application.project.escrow ? <span className={`status-badge ${escrowTone(asEscrowStatus(application.project.escrow.status))}`}>{escrowStatusLabel(asEscrowStatus(application.project.escrow.status))}</span> : null}
                     </span>
                   </li>
                 );
               })}
             </ul>
-          ) : null}
-        </Card>
+          </Card>
+        ) : null}
       </section>
-      {query.applied ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Application submitted. Follow each next step here.</p> : null}
-      {query.payment === "mpesa-submitted" ? (
-        <p role="status" className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-800">M-Pesa collection is no longer available. Pay the Direct Connect fee with Paystack.</p>
-      ) : null}
-      {query.payment === "mpesa-confirmed" || query.payment === "paystack-confirmed" ? (
-        <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Your payment is confirmed and Direct Connect is active.</p>
-      ) : null}
-      {query.payment === "success" ? (
-        stripePayment?.status === "succeeded"
-          ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Your card payment is confirmed and Direct Connect is active.</p>
-          : <p role="status" className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-800">Stripe returned you to Raccoon. We&apos;re securely confirming your payment; refresh this page shortly if your connection has not appeared.</p>
-      ) : null}
-      {query.taskError ? <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{query.taskError}</p> : null}
-      {query.task ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Your recruitment step has been submitted.</p> : null}
-      {query.saved === "1" ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Business saved.</p> : null}
-      {query.saved === "removed" ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Saved business removed.</p> : null}
       <section className="dashboard-group" aria-labelledby="seeker-trust-title">
-      <h2 id="seeker-trust-title" className="dashboard-group-title">Trust and profile</h2>
-      <Card id="seeker-identity" className="workspace-panel">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-semibold">Identity documents</h2>
-            <p className="mt-1 max-w-2xl text-sm text-slate-500">
-              Optional. An identity document is not required to apply, to be awarded work, or to earn the green badge.
-            </p>
-          </div>
-          <span className={`rounded-full px-3 py-1 text-xs font-semibold capitalize ${user.kycStatus === "verified" ? "bg-emerald-100 text-emerald-800" : user.kycStatus === "pending" ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-700"}`}>
-            {user.kycStatus.replaceAll("_", " ")}
-          </span>
-        </div>
-        <p className="mt-3 text-sm text-slate-600">Files already uploaded stay on the account. They do not decide whether you can be awarded a job or project.</p>
-      </Card>
-      <KycDocumentPanel
-        role="seeker"
-        documents={kycDocuments}
-        error={query.kycError}
-        uploaded={query.kyc === "uploaded"}
-      />
+      <h2 id="seeker-trust-title" className="dashboard-group-title">Profile</h2>
       <Card id="seeker-profile-checklist" className="workspace-panel">
         <h2 className="text-lg font-semibold">Profile checklist</h2>
-        <p className="mt-1 text-sm text-slate-500">A sample project, your CV, three skill points, and a paid Direct Connect. An identity document is not required. Education and work history are optional.</p>
         <ul className="profile-checklist mt-4">
           {[
             ["Sample project", sampleReady],
-            ["CV", Boolean(user.seeker?.resumePath)],
-            ["3 skill points", hasSkillFit(skillFit)],
+            ["CV for jobs", Boolean(user.seeker?.resumePath)],
+            ["Three reasons", hasSkillFit(skillFit)],
             ["Paid Direct Connect", paidConnect],
           ].map(([label, complete]) => (
             <li key={String(label)} className={complete ? "is-complete" : "is-open"}>
@@ -260,13 +465,63 @@ export default async function SeekerHome({
       </section>
       <section className="dashboard-group" aria-labelledby="seeker-applications-title">
       <h2 id="seeker-applications-title" className="dashboard-group-title">Applications</h2>
-      <div className="grid gap-4 lg:grid-cols-3">
+      <Card id="seeker-fees" className="workspace-panel">
+        <h2 className="text-lg font-semibold">Platform fee</h2>
+        {successFees.length ? (
+          <ul className="mt-3 space-y-2 text-sm">
+            {successFees.map((fee) => (
+              <li key={fee.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-3">
+                <span>
+                  <span className="font-medium">{fee.label}</span>
+                  <span className="mt-1 block text-slate-500">
+                    5% of {formatProjectMoney(fee.paidMinor, fee.currency)} · due {formatProjectMoney(fee.feeMinor, fee.currency)}
+                  </span>
+                </span>
+                <form action="/api/fees/success" method="post">
+                  <input type="hidden" name="feeId" value={fee.id} />
+                  <button className="button-primary min-h-11 rounded-full px-4 text-sm">Pay 5%</button>
+                </form>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-3 text-sm text-slate-500">No 5% fee is due.</p>
+        )}
+      </Card>
+      <Card id="seeker-letters" className="workspace-panel">
+        <h2 className="text-lg font-semibold">Cover letters</h2>
+        {coverLetters.length ? (
+          <ul className="mt-3 space-y-2 text-sm">
+            {coverLetters.map((letter) => (
+              <li key={letter.id} className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-slate-200 px-3 py-3">
+                <span>
+                  <span className="font-medium">{letter.name}</span>
+                  <span className="mt-1 block text-slate-500">{letterPreview(letter.body)}</span>
+                </span>
+                <form action="/api/profile/cover-letters" method="post">
+                  <input type="hidden" name="letterId" value={letter.id} />
+                  <input type="hidden" name="remove" value="1" />
+                  <button className="button-ghost min-h-11 rounded-full px-4 text-sm">Remove</button>
+                </form>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-3 text-sm text-slate-500">No saved letters yet.</p>
+        )}
+        <form className="mt-4 grid gap-3" action="/api/profile/cover-letters" method="post">
+          <Field name="name" label="Letter name" required minLength={2} maxLength={60} placeholder="Product design roles" />
+          <Field name="body" label="Letter" textarea required minLength={20} maxLength={4000} placeholder="Why you are a fit, in your own words" />
+          <Button type="submit" className="w-full sm:w-auto">Save letter</Button>
+        </form>
+      </Card>
+      <div className="grid gap-4 lg:grid-cols-2">
         <Card id="seeker-applications" className="workspace-panel lg:col-span-2">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-lg font-semibold">Recruitment journey</h2>
             </div>
-            <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">{applications.length} total</span>
+            <span className="status-badge is-neutral">{applications.length} total</span>
           </div>
           {applications.length ? (
             <div className="mt-4 space-y-4">
@@ -280,7 +535,7 @@ export default async function SeekerHome({
                         <Link className="quiet-link font-semibold" href={`/jobs/${application.job.slug}`}>{application.job.title}</Link>
                         <p className="mt-1 text-sm text-slate-500">{application.job.employer.employer?.companyName ?? application.job.employer.name}</p>
                       </div>
-                      <span className={`rounded-full px-3 py-1 text-xs font-semibold capitalize ${application.stage === "rejected" ? "bg-rose-100 text-rose-800" : "bg-emerald-50 text-emerald-800"}`}>{application.stage.replaceAll("_", " ")}</span>
+                      <span className={`status-badge ${applicationTone(application.stage)}`}>{application.stage.replaceAll("_", " ")}</span>
                     </div>
                     <ol className="seeker-stage-track" aria-label={`Recruitment progress for ${application.job.title}`}>
                       {progressStages.map((stage, index) => {
@@ -313,15 +568,60 @@ export default async function SeekerHome({
               })}
             </div>
           ) : (
-            <div className="workspace-empty-state mt-4">
-              <span aria-hidden="true" className="grid h-11 w-11 place-items-center rounded-full bg-emerald-100 text-xl text-emerald-800">↗</span>
-              <h3 className="font-semibold">Your next opportunity starts here</h3>
-              <p className="max-w-md text-sm text-slate-500">Browse verified roles, review the details, and your application progress will be tracked here.</p>
-              <Button href="/jobs" className="mt-1">Explore open jobs</Button>
+            <div className="mt-4 grid gap-3">
+              <ExampleApplicationList />
+              <Button href="/jobs" className="w-full sm:w-auto">Explore open jobs</Button>
             </div>
           )}
         </Card>
-        <Card id="seeker-saved-businesses" className="workspace-panel lg:col-span-3">
+        <Card id="seeker-saved-roles" className="workspace-panel">
+          <h2 className="text-lg font-semibold">Saved roles</h2>
+          <p className="mt-1 text-sm text-slate-500">Roles you want to come back to.</p>
+          {savedRoles.length ? (
+            <ul className="mt-3 space-y-2 text-sm">
+              {savedRoles.map((item) => (
+                <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-3">
+                  <span>
+                    <Link className="font-medium" href={`/jobs/${item.job.slug}`}>{item.job.title}</Link>
+                    <span className="mt-1 block text-slate-500">{item.job.location}{item.job.status === "open" ? "" : " · Closed"}</span>
+                  </span>
+                  <form action="/api/jobs/save" method="post">
+                    <input type="hidden" name="jobId" value={item.jobId} />
+                    <input type="hidden" name="remove" value="1" />
+                    <button className="button-ghost min-h-11 rounded-full px-4 text-sm">Remove</button>
+                  </form>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-3 text-sm text-slate-500">No saved roles yet. Open a role and choose Save this role.</p>
+          )}
+        </Card>
+        <Card id="seeker-alerts" className="workspace-panel">
+          <h2 className="text-lg font-semibold">Role alerts</h2>
+          <p className="mt-1 text-sm text-slate-500">Up to 8. New matches are emailed.</p>
+          {roleAlerts.length ? (
+            <ul className="mt-3 space-y-2 text-sm">
+              {roleAlerts.map((item) => {
+                const query = parseAlertQuery(parseJson(item.queryJson, null));
+                return (
+                  <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-3">
+                    <span className="font-medium">{query ? alertLabel(query) : "This alert could not be read"}</span>
+                    <form action="/api/jobs/alerts" method="post">
+                      <input type="hidden" name="alertId" value={item.id} />
+                      <input type="hidden" name="remove" value="1" />
+                      <button className="button-ghost min-h-11 rounded-full px-4 text-sm">Remove</button>
+                    </form>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="mt-3 text-sm text-slate-500">No alerts yet. Search roles and choose Watch this search.</p>
+          )}
+          <Button href="/jobs" className="mt-4">Search roles</Button>
+        </Card>
+        <Card id="seeker-saved-businesses" className="workspace-panel">
           <h2 className="text-lg font-semibold">Saved businesses</h2>
           <p className="mt-1 text-sm text-slate-500">Businesses you shortlisted.</p>
           {savedBusinesses.length ? (
@@ -337,22 +637,25 @@ export default async function SeekerHome({
                 </li>
               ))}
             </ul>
-          ) : <p className="mt-3 text-sm text-slate-600">No saved businesses yet. Save one from a project or job.</p>}
+          ) : <ExampleSavedBusiness />}
         </Card>
         <Card id="seeker-connections" className="workspace-panel">
           <h2 className="text-lg font-semibold">Direct Connects</h2>
           <ul className="mt-3 space-y-2 text-sm">
             {connections.map((item) => (
               <li key={item.id} className="pipeline-item">
-                {item.job?.title} · {item.status}
+                <span className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-medium">{item.job?.title}</span>
+                  <span className={`status-badge ${connectionTone(item.status)}`}>{item.status}</span>
+                </span>
                 {item.status === "active" ? (
-                  <p className="text-teal-700">{item.employer.email}</p>
+                  <p className="mt-1 text-sm">{item.employer.email}</p>
                 ) : (
-                  <p className="text-slate-500">Contact locked until payment clears</p>
+                  <p className="mt-1 text-sm text-slate-500">Contact locked until payment clears</p>
                 )}
               </li>
             ))}
-            {connections.length === 0 ? <li className="rounded-xl border border-dashed border-slate-300 p-4 text-slate-500">Your employer connections will appear here.</li> : null}
+            {connections.length === 0 ? <ExampleConnection /> : null}
           </ul>
         </Card>
       </div>
@@ -427,9 +730,25 @@ export default async function SeekerHome({
         {query.profileError === "salary" ? <p role="alert" className="mt-2 text-sm text-rose-700">Profile not saved. Enter a whole-number minimum salary, or leave it blank.</p> : null}
         {query.profileError === "skillfit" ? <p role="alert" className="mt-2 text-sm text-rose-700">Write three different skill points, each at least 12 characters.</p> : null}
         {query.profileError === "project" ? <p role="alert" className="mt-2 text-sm text-rose-700">A project needs a title, a short description of what you built, and an https link if you add one.</p> : null}
+        {query.profileError === "origin" ? <p role="alert" className="mt-2 text-sm text-rose-700">Profile not saved. Submit the form from this page.</p> : null}
         <form className="mt-4 grid gap-3 md:grid-cols-2" action="/api/profile/seeker" method="post">
+          {pathways.studentPath ? (
+            <fieldset className="md:col-span-2 grid gap-2">
+              <legend className="text-sm font-semibold">Where you are</legend>
+              {[
+                ["professional", "Working"],
+                ["student", "Student"],
+                ["early-career", "Early career / first job"],
+              ].map(([value, label]) => (
+                <label key={value} className="flex items-center gap-2 text-sm">
+                  <input type="radio" name="careerStage" value={value} defaultChecked={stage === value} />
+                  {label}
+                </label>
+              ))}
+            </fieldset>
+          ) : null}
           <Field name="headline" label="Headline" defaultValue={user.seeker?.headline ?? ""} />
-          <Field name="skills" label="Skills (comma separated)" defaultValue={skills.join(", ")} />
+          <Field name="skills" label="Skills (up to 20, comma separated)" defaultValue={skills.join(", ")} />
           {[0, 1, 2].map((index) => (
             <div key={index} className={index === 2 ? "md:col-span-2" : ""}>
               <Field name={`skillFit${index + 1}`} label={`Skill point ${index + 1}`} defaultValue={skillFit[index] ?? ""} maxLength={160} placeholder="One specific result this skill produced" />
@@ -462,19 +781,13 @@ export default async function SeekerHome({
             ))}
           </ul>
         ) : (
-          <p className="mt-3 rounded-xl border border-dashed border-slate-300 p-4 text-sm text-slate-500">Recruitment updates and messages will appear here.</p>
+          <p className="mt-3 rounded-xl border border-dashed border-slate-300 p-4 text-sm text-slate-500">Recruitment updates, role alerts, and messages will appear here.</p>
         )}
       </Card>
+      {user.role === "seeker" ? (
+        <RateUs posted={rating !== null} stars={rating?.stars ?? null} serviceEmail={contacts.service} supportEmail={contacts.support} />
+      ) : null}
     </div>
   );
 }
 
-function WorkspaceStat({ label, value, detail }: { label: string; value: string; detail: string }) {
-  return (
-    <Card className="workspace-stat">
-      <p className="text-sm font-medium text-slate-500">{label}</p>
-      <p className="mt-2 text-2xl font-semibold tracking-tight tabular-nums">{value}</p>
-      <p className="mt-1 text-xs text-slate-500">{detail}</p>
-    </Card>
-  );
-}

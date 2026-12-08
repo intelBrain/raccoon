@@ -249,7 +249,7 @@ export function AdminDepartmentManagement({
                   <span className="flex flex-wrap gap-3">
                     <button
                       type="button"
-                      className="text-sm font-semibold text-sky-700 underline"
+                      className="row-submit"
                       onClick={() => {
                         setSelectedIdentityId(identity.id);
                         setPassword("");
@@ -261,7 +261,7 @@ export function AdminDepartmentManagement({
                     </button>
                     <button
                       type="button"
-                      className="text-sm font-semibold text-rose-700 underline disabled:opacity-60"
+                      className="row-submit is-issue disabled:opacity-60"
                       disabled={removingEmailId === identity.id}
                       onClick={() => void removePendingEmail(identity)}
                     >
@@ -315,20 +315,15 @@ export function AdminDepartmentManagement({
 
       <section className="department-directory-grid grid gap-4" aria-label="Departments and administrators">
         {departments.map((item) => (
-          <article key={item.id} className="department-directory-card surface-card group rounded-2xl p-5 transition duration-200 hover:-translate-y-0.5 hover:shadow-lg">
+          <article key={item.id} className="department-directory-card surface-card rounded-2xl p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <span aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-sky-50 text-xs font-bold tracking-wide text-sky-800">
-                  {item.name.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase()}
-                </span>
-                <div>
+              <div>
                 <h2 className="font-semibold">
-                  <Link className="department-dashboard-link group-hover:text-sky-800" href={`/admin/departments/${item.id}`}>{item.name} dashboard <span aria-hidden="true">→</span></Link>
+                  <Link className="department-dashboard-link" href={`/admin/departments/${item.id}`}>{item.name}</Link>
                 </h2>
                 <p className="mt-1 text-sm text-slate-500">{item.description}</p>
-                </div>
               </div>
-              <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">
+              <span className="status-badge is-neutral">
                 {item.admins.length} {item.admins.length === 1 ? "administrator" : "administrators"}
               </span>
             </div>
@@ -339,7 +334,7 @@ export function AdminDepartmentManagement({
                     <span className="min-w-0">
                       <span className="flex items-center gap-2 font-medium">{admin.name}<AdminGoldBadge size="sm" /></span>
                       <span className="block truncate text-slate-500">{admin.email}</span>
-                      <span className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${admin.status === "blocked" ? "bg-rose-100 text-rose-800" : admin.status === "suspended" ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}`}>
+                      <span className={`status-badge mt-1 ${admin.status === "blocked" ? "is-issue" : admin.status === "suspended" ? "is-pending" : "is-good"}`}>
                         {admin.status ?? "active"}
                       </span>
                     </span>
@@ -389,7 +384,7 @@ function AdminStatusAction({ userId, status, label }: { userId: string; status: 
       <input type="hidden" name="userId" value={userId} />
       <input type="hidden" name="status" value={status} />
       <input type="hidden" name="returnTo" value="/admin/departments" />
-      <button className={`font-semibold ${status === "blocked" ? "text-rose-700" : status === "suspended" ? "text-amber-700" : "text-emerald-700"}`}>
+      <button className={`row-submit ${status === "blocked" || status === "suspended" ? "is-issue" : ""}`}>
         {label}
       </button>
     </form>

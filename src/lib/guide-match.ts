@@ -53,8 +53,11 @@ export function inspectGuidePairs(value: unknown): { pairs: GuidePair[] } | { er
     const answer = plainText(record.answer, GUIDE_ANSWER_MAX);
     if ("error" in question) return question;
     if ("error" in answer) return answer;
+    if (/paystack/i.test(question.text) || /paystack/i.test(answer.text)) {
+      return { error: "Guide text cannot name the payment company. Say Direct Connect." };
+    }
     if (isGuidePaymentQuestion(question.text) && containsRetiredPayNumber(answer.text)) {
-      return { error: "A payment answer cannot include a phone number. Describe Paystack instead." };
+      return { error: "A payment answer cannot include a phone number. Say Direct Connect." };
     }
     pairs.push({ question: question.text, answer: answer.text });
   }

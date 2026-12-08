@@ -64,7 +64,7 @@ export function DirectConnectFeeSettings({ initialFeeMinor }: { initialFeeMinor:
     <Card>
       <h2 className="font-semibold">Direct Connect fee</h2>
       <p className="mt-1 text-sm text-slate-500">
-        Set the base fee in USD. Job seniority, market, plan, and active promotion adjustments still apply. Existing payment records are never changed.
+        Talent pays this base fee to complete a job or project application. After the work is finished and they are paid, they pay 5% of that amount. Existing payment records are never changed.
       </p>
       <form className="mt-4 flex flex-wrap items-end gap-3" onSubmit={save}>
         <label className="text-sm">

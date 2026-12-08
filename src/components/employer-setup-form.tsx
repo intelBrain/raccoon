@@ -56,11 +56,11 @@ export function EmployerSetupForm() {
       });
       const result = await response.json() as { signInUrl?: string; error?: string };
       if (!response.ok || !result.signInUrl) {
-        throw new Error(result.error || "Could not create your employer account.");
+        throw new Error(result.error || "Could not create your business account.");
       }
       window.location.assign(result.signInUrl);
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : "Could not create your employer account.");
+      setError(requestError instanceof Error ? requestError.message : "Could not create your business account.");
     } finally {
       setBusy(false);
     }
@@ -107,7 +107,7 @@ export function EmployerSetupForm() {
           disabled={busy}
           className="button-primary rounded-xl px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {busy ? "Creating account…" : "Create employer account"}
+          {busy ? "Creating account…" : "Create business account"}
         </button>
       </form>
     </>

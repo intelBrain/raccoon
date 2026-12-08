@@ -11,6 +11,7 @@ const validJob = {
   salaryMin: "0",
   salaryMax: "320000",
   currency: "KES",
+  responseHours: "48",
 };
 
 test("job input validates and preserves zero salary and supported role details", () => {
@@ -26,6 +27,8 @@ test("job input rejects invalid salary, currency, and incomplete descriptions", 
   assert.throws(() => parseJobInput({ ...validJob, salaryMin: "1.5" }), /valid salary range/);
   assert.throws(() => parseJobInput({ ...validJob, currency: "FAKE" }), /Check the job title/);
   assert.throws(() => parseJobInput({ ...validJob, descriptionMd: "Too short" }), /Check the job title/);
+  const kept = parseJobInput({ ...validJob, descriptionMd: "Help customers" }, "USD", { minDescription: 2 });
+  assert.equal(kept.descriptionMd, "Help customers");
 });
 
 test("source listings require safe HTTPS links and LinkedIn jobs must be remote", () => {

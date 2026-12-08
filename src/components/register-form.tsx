@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { Button, Field } from "@/components/ui";
 import { PasswordField } from "@/components/password-field";
 
-export function RegisterForm({ role }: { role: "seeker" | "employer" }) {
+export function RegisterForm({ role, redirectTo = null }: { role: "seeker" | "employer"; redirectTo?: string | null }) {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const passwordsMatch = password === confirmPassword;
@@ -18,6 +18,7 @@ export function RegisterForm({ role }: { role: "seeker" | "employer" }) {
   return (
     <form className="mt-6 space-y-4" action="/api/auth/register" method="post" onSubmit={submit}>
       <input type="hidden" name="role" value={role} />
+      {redirectTo ? <input type="hidden" name="redirectTo" value={redirectTo} /> : null}
       <div className="grid gap-4 sm:grid-cols-2">
         <Field name="firstName" label="First name" autoComplete="given-name" placeholder="Racc" maxLength={80} required />
         <Field name="lastName" label="Last name" autoComplete="family-name" placeholder="oon" maxLength={80} required />
@@ -54,8 +55,7 @@ export function RegisterForm({ role }: { role: "seeker" | "employer" }) {
       ) : (
         <Field name="phone" label="Phone (optional)" autoComplete="tel" maxLength={40} />
       )}
-      <p className="text-xs leading-5 text-slate-500">Use at least 12 characters. We email a short welcome when mail delivery is configured.</p>
-      <Button type="submit" className="create-account-cta">Create {role === "employer" ? "employer" : "seeker"} account</Button>
+      <Button type="submit" className="create-account-cta">Create {role === "employer" ? "business" : "talent"} account</Button>
     </form>
   );
 }

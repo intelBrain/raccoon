@@ -3,20 +3,28 @@ import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { completenessScore } from "@/lib/json";
 import { refreshSeekerVerification } from "@/lib/verification";
-import { redirectToPath } from "@/lib/request-origin";
+import { hasSameOrigin, redirectToPath } from "@/lib/request-origin";
+import { parseCareerStage } from "@/lib/pathways";
+import { getPathwaySettings } from "@/lib/pathways-store";
 import { hasSkillFit, parseProfileSalary, parseSeekerProject, skillFitPoints } from "@/lib/profile-policy";
 import { parseJson } from "@/lib/json";
+import { parseChosenSkills } from "@/lib/skill-catalog";
 
 export async function POST(request: NextRequest) {
+  if (!hasSameOrigin(request)) return redirectToPath("/seeker?profileError=origin#seeker-profile");
   const user = await requireUser();
   if (user.role !== "seeker") {
     return redirectToPath("/seeker?error=Only%20job%20seekers%20can%20update%20this%20profile.");
   }
   const form = await request.formData();
-  const skills = String(form.get("skills") || "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const existingSkills = parseJson<string[]>(user.seeker?.skills ?? "[]", []);
+  let skills: string[];
+  try {
+    skills = parseChosenSkills(String(form.get("skills") || "").split(","), existingSkills);
+  } catch (error) {
+    const message = error instanceof Error && error.message.includes("20") ? "Choose at most 20 skills." : "Choose skills from the list.";
+    return redirectToPath(`/seeker?profileError=${encodeURIComponent(message)}#seeker-profile`);
+  }
   const locations = String(form.get("locations") || "")
     .split(",")
     .map((s) => s.trim())
@@ -50,6 +58,9 @@ export async function POST(request: NextRequest) {
   const projects = project
     ? [project, ...parseJson<{ title: string; summary: string; link: string }[]>(user.seeker?.projectsJson, []).filter((item) => item.title !== project.title)].slice(0, 3)
     : parseJson<{ title: string; summary: string; link: string }[]>(user.seeker?.projectsJson, []);
+  const pathways = await getPathwaySettings();
+  const stage = parseCareerStage(form.get("careerStage"));
+  const careerUpdate = pathways.studentPath && stage ? { careerStage: stage } : {};
   const completeness = completenessScore({
     headline,
     bio,
@@ -74,6 +85,7 @@ export async function POST(request: NextRequest) {
       resumeText,
       salaryMin,
       completeness,
+      ...careerUpdate,
     },
     create: {
       userId: user.id,
@@ -88,6 +100,7 @@ export async function POST(request: NextRequest) {
       resumeText,
       salaryMin,
       completeness,
+      ...careerUpdate,
     },
   });
   await refreshSeekerVerification(user.id);

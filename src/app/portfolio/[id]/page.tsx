@@ -6,6 +6,7 @@ import { currentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { parseJson } from "@/lib/json";
 import { Badge } from "@/components/ui";
+import { VerifiedBadge } from "@/components/verified-badge";
 import { publishedOutcome, savedTimeZone, VERIFIED_BADGE } from "@/lib/project-loop";
 
 export const dynamic = "force-dynamic";
@@ -22,6 +23,7 @@ export default async function PortfolioCardPage({ params }: { params: Promise<{ 
         outcomeSummary: true,
         deliverablesSummary: true,
         verificationRevoked: true,
+        teamLabel: true,
         completedAt: true,
         seeker: { select: { name: true, seeker: { select: { publicProfile: true } } } },
       },
@@ -37,8 +39,9 @@ export default async function PortfolioCardPage({ params }: { params: Promise<{ 
   return (
     <div className="mx-auto grid max-w-2xl gap-4">
       <article className="outcome-card portfolio-print">
-        <p className="outcome-card-badge">{VERIFIED_BADGE}</p>
+        <p className="outcome-card-badge"><VerifiedBadge size="sm" decorative />{VERIFIED_BADGE}</p>
         <h1 className="outcome-card-title text-3xl">{item.title}</h1>
+        {item.teamLabel ? <p className="text-sm text-slate-600">{item.teamLabel}</p> : null}
         {showName ? <p className="text-sm text-slate-600">{item.seeker.name}</p> : null}
         <div>
           <h2 className="text-sm font-semibold text-slate-900">Skills used</h2>

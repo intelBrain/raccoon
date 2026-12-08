@@ -10,26 +10,38 @@ import { SkillGraph } from "@/components/skill-graph";
 import { TalentFilters } from "@/components/talent-filters";
 import Link from "next/link";
 import { APPLICATION_STAGES } from "@/lib/application-policy";
+import { EscrowBoard } from "@/components/escrow-board";
+import { EscrowMoneyAccounts } from "@/components/escrow-rail-fields";
+import { readEscrowMoney } from "@/lib/escrow-rails";
+import { ResponseWindowField } from "@/components/response-window-field";
 import { EXPERIENCE_LEVELS, JOB_CURRENCIES, JOB_TYPES, WORK_ARRANGEMENTS } from "@/lib/job-input";
 import { RecruitmentTaskManager } from "@/components/recruitment-task-manager";
 import { KycDocumentPanel } from "@/components/kyc-document-panel";
 import { BusinessEmailPanel } from "@/components/business-email-panel";
+import { ExampleApplicantList, ExampleJobCards, ExampleProjectCards } from "@/components/example-cards";
 import { VerifiedPortfolio } from "@/components/verified-portfolio";
 import { ownedKycDocuments } from "@/lib/kyc-owner";
 import { asEscrowStatus, asProjectStatus, escrowStatusLabel, formatProjectMoney, matchReason, matchingSkillNames, matchesVerifiedSkill, nextProjectAction, paystackIsConfigured, projectStatusLabel, savedTimeZone, similarCompletedCount, verifiedSkillGraph } from "@/lib/project-loop";
+import { RateUs } from "@/components/rate-us";
+import { getContactEmails } from "@/lib/contacts";
+import { ratingForUser } from "@/lib/platform-feedback";
+import { XAnalytics } from "@/components/x-analytics";
+import { activityChart, breakdownRows } from "@/lib/workspace-analytics";
 
 export const dynamic = "force-dynamic";
 
 export default async function EmployerHome({
   searchParams,
 }: {
-  searchParams: Promise<{ jobError?: string; job?: string; jobsImported?: string; recruitmentError?: string; task?: string; kyc?: string; kycError?: string; skill?: string; sort?: string; awardError?: string }>;
+  searchParams: Promise<{ jobError?: string; job?: string; jobsImported?: string; recruitmentError?: string; task?: string; kyc?: string; kycError?: string; skill?: string; sort?: string; awardError?: string; money?: string }>;
 }) {
   const query = await searchParams;
   const user = await currentUser();
   if (!user) redirect("/login");
   if (user.role === "admin" && !isPlatformAdmin(user)) redirect("/admin/departments");
   if (user.role !== "employer" && !isPlatformAdmin(user)) redirect("/seeker");
+  const rating = user.role === "employer" ? await ratingForUser(user.id) : null;
+  const contacts = getContactEmails();
   const [jobs, kycDocuments, mailbox, employerProjects, portfolioItems] = await Promise.all([prisma.job.findMany({
     where: { employerId: user.id, deletedAt: null },
     include: { applications: { include: { seeker: { include: { seeker: true } }, recruitmentTasks: { orderBy: { createdAt: "desc" } } } } },
@@ -43,7 +55,7 @@ export default async function EmployerHome({
     select: { address: true },
   }) : Promise.resolve(null), prisma.project.findMany({
     where: { employerId: user.id },
-    include: { escrow: { select: { status: true } }, _count: { select: { applications: true } } },
+    include: { escrow: { select: { status: true, amountMinor: true, currency: true } }, _count: { select: { applications: true } } },
     orderBy: { createdAt: "desc" },
   }), prisma.portfolioItem.findMany({
     where: { verificationRevoked: false, seeker: { applications: { some: { job: { employerId: user.id } } } } },
@@ -52,7 +64,7 @@ export default async function EmployerHome({
   const applicantIds = jobs.flatMap((job) => job.applications.map((item) => item.seekerId));
   const paidConnections = applicantIds.length
     ? await prisma.connection.findMany({
-        where: { seekerId: { in: applicantIds }, paidAt: { not: null }, status: { in: ["active", "hired"] } },
+        where: { seekerId: { in: applicantIds }, paidAt: { not: null }, status: { in: ["held", "active", "hired"] } },
         select: { seekerId: true, jobId: true },
       })
     : [];
@@ -65,51 +77,109 @@ export default async function EmployerHome({
   const applications = jobs.flatMap((job) => job.applications.map((application) => ({ ...application, job })));
   const zone = savedTimeZone(user.attributes);
   const paymentConfigured = paystackIsConfigured(process.env.PAYSTACK_SECRET_KEY);
+  function projectTone(status: string) {
+    if (status === "completed") return "is-good";
+    if (status === "cancelled") return "is-issue";
+    return "is-pending";
+  }
+  function escrowTone(status: string) {
+    if (status === "released") return "is-good";
+    if (status === "failed") return "is-issue";
+    return "is-pending";
+  }
+  function jobTone(status: string) {
+    if (status === "open") return "is-good";
+    if (status === "closed") return "is-neutral";
+    return "is-pending";
+  }
   const liveJobs = jobs.filter((job) => job.status === "open").length;
   const totalViews = jobs.reduce((total, job) => total + job.views, 0);
+  const activeProject = employerProjects.find((project) => project.status === "open" || project.status === "accepted" || project.status === "in_progress");
+  const nextStep = activeProject
+    ? {
+        href: activeProject.acceptedSeekerId ? `/projects/${activeProject.slug}/workspace` : `/projects/${activeProject.slug}`,
+        label: activeProject.status === "open" ? "Review this project" : "Open the workspace",
+        detail: activeProject.title,
+      }
+    : applications.length
+      ? { href: "#applicant-pipeline", label: "Review applicants", detail: `${applications.length.toLocaleString()} ${applications.length === 1 ? "person is" : "people are"} in the pipeline.` }
+      : { href: "/projects/new", label: "Post a project", detail: "Deliverables, skills, timeline, and budget. You pay when the work is done." };
+  const businessActivity = activityChart([
+    { id: "applicants", label: "Applicants", dates: applications.map((item) => item.createdAt) },
+    { id: "roles", label: "Roles posted", dates: jobs.map((item) => item.createdAt) },
+    { id: "projects", label: "Projects posted", dates: employerProjects.map((item) => item.createdAt) },
+    { id: "hires", label: "Hires", dates: applications.filter((item) => item.stage === "hired").map((item) => item.updatedAt) },
+  ]);
 
   return (
     <div className="employer-workspace dashboard-page">
-      <header className="workspace-hero flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="flex flex-wrap items-center gap-2 text-3xl font-semibold tracking-tight">
-            Employer workspace
-            {isEmployerVerified(user.kycStatus) ? (
-              <VerifiedBadge variant="employer" label="Verified employer" />
-            ) : null}
-          </h1>
-          <p className="mt-2 text-sm text-slate-500">
-            {user.employer?.companyName} · Company check: {user.kycStatus === "verified" ? "verified automatically" : user.kycStatus}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button href="/projects/new" className="promise-cta">Post a project</Button>
-          <Button href="#post-job" variant="ghost" className="promise-cta">Post a job</Button>
+      <header className="workspace-hero">
+        <p className="text-sm text-slate-500">
+          Your business{user.employer?.companyName ? ` · ${user.employer.companyName}` : ""}
+        </p>
+        <h1 className="mt-1 flex flex-wrap items-center gap-2 text-3xl font-semibold tracking-tight">
+          {nextStep.label}
+          {isEmployerVerified(user.kycStatus) ? <VerifiedBadge variant="employer" label="Verified business" /> : null}
+        </h1>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">{nextStep.detail}</p>
+        <div className="dashboard-hero-actions">
+          <Button href={nextStep.href}>{nextStep.label}</Button>
+          {nextStep.href === "/projects/new" ? null : <Link className="quiet-link text-sm" href="/projects/new">Post a project</Link>}
+          {nextStep.href === "#post-job" ? null : <Link className="quiet-link text-sm" href="#post-job">Post a job</Link>}
         </div>
       </header>
-      <nav className="dashboard-section-nav" aria-label="Employer dashboard sections">
-        <Link href="#employer-overview">Overview</Link>
-        <Link href="#employer-performance">Job performance</Link>
-        <Link href="#post-job">Post a job</Link>
+      <p id="employer-overview" className="dashboard-summary" aria-label="Hiring overview">
+        <span><strong>{liveJobs.toLocaleString()}</strong> live roles</span>
+        <span><strong>{applications.length.toLocaleString()}</strong> applicants</span>
+        <span><strong>{employerProjects.length.toLocaleString()}</strong> projects</span>
+        <span><strong>{totalViews.toLocaleString()}</strong> job views</span>
+      </p>
+      <nav className="dashboard-section-nav" aria-label="Business sections">
+        <Link href="#employer-analytics">Analytics</Link>
         <Link href="#employer-projects">Projects</Link>
-        <Link href="#bulk-upload">Bulk upload</Link>
-        <Link href="#applicant-pipeline">Applicant pipeline</Link>
-        {user.role === "employer" && <>
-          <a download href="/api/reports/employer?format=xlsx">Download Excel report</a>
-          <a download href="/api/reports/employer?format=pdf">Download PDF report</a>
-        </>}
+        <Link href="#applicant-pipeline">Applicants</Link>
+        <Link href="#post-job">Post a job</Link>
+        <Link href="#employer-performance">Roles</Link>
+        {user.role === "employer" ? <a download href="/api/reports/employer?format=xlsx">Excel</a> : null}
+        {user.role === "employer" ? <a download href="/api/reports/employer?format=pdf">PDF</a> : null}
       </nav>
-      <section id="employer-overview" aria-label="Hiring overview" className="dashboard-metrics-grid grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <WorkspaceStat label="Live roles" value={liveJobs.toLocaleString()} detail={`${jobs.length} total job posts`} />
-        <WorkspaceStat label="Applicants" value={applications.length.toLocaleString()} detail="Across all your roles" />
-        <WorkspaceStat label="Job views" value={totalViews.toLocaleString()} detail="People exploring your roles" />
-        <WorkspaceStat label="Shortlisted" value={applications.filter((item) => item.stage === "shortlisted").length.toLocaleString()} detail="Candidates ready for next steps" />
-      </section>
+      {query.money === "saved" ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Escrow account saved.</p> : null}
+      {query.money && query.money !== "saved" ? <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{query.money.slice(0, 180)}</p> : null}
+      {user.role === "employer" ? <EscrowMoneyAccounts {...readEscrowMoney(user.attributes)} /> : null}
+      <EscrowBoard
+        title="Work escrow"
+        note="Work pay stays here until the talent delivers and the payment is released to them. Direct Connect fees are a separate hold in the platform account."
+        rows={employerProjects.flatMap((project) => project.escrow ? [{
+          id: project.id,
+          label: project.title,
+          status: asEscrowStatus(project.escrow.status),
+          amount: formatProjectMoney(project.escrow.amountMinor, project.escrow.currency),
+          href: `/projects/${project.slug}`,
+        }] : [])}
+      />
       {query.jobError ? <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{query.jobError}</p> : null}
       {query.recruitmentError ? <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{query.recruitmentError}</p> : null}
       {query.task ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Recruitment step updated successfully.</p> : null}
       {query.job === "posted" ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Your job is live and accepting applications.</p> : null}
       {query.jobsImported ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{query.jobsImported} jobs imported and published.</p> : null}
+      <section id="employer-analytics" className="dashboard-group dashboard-analytics" aria-labelledby="employer-analytics-title">
+        <h2 id="employer-analytics-title" className="dashboard-group-title">Analytics</h2>
+        <XAnalytics
+          chartId="employer-analytics-chart"
+          title="Hiring, last 14 days"
+          points={businessActivity.points}
+          metrics={[
+            ...businessActivity.metrics,
+            { id: "views", label: "Role views", value: totalViews, detail: "All-time views on your roles" },
+            { id: "live", label: "Live roles", value: liveJobs, detail: "Roles currently open" },
+          ]}
+          panels={[
+            { title: "Pipeline", rows: breakdownRows(applications.map((item) => item.stage), [...APPLICATION_STAGES]) },
+            { title: "Projects", rows: breakdownRows(employerProjects.map((item) => item.status), ["open", "accepted", "in_progress", "completed", "cancelled"]) },
+            { title: "Roles", rows: breakdownRows(jobs.map((item) => item.status), ["open", "closed", "draft"]) },
+          ]}
+        />
+      </section>
       {user.role === "employer" ? (
         <section className="dashboard-group" aria-labelledby="employer-company-title">
           <h2 id="employer-company-title" className="dashboard-group-title">Company</h2>
@@ -127,19 +197,21 @@ export default async function EmployerHome({
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <h2 className="text-lg font-semibold">Project briefs</h2>
-              <p className="mt-1 text-sm text-slate-500">Post deliverables, skills, a timeline, and a budget. Pay when you accept someone.</p>
+              <p className="mt-1 text-sm text-slate-500">Pay when you accept someone.</p>
             </div>
-            <Button href="/projects/new" className="min-h-11 rounded-xl px-5">Post a project</Button>
+            {nextStep.href === "/projects/new" ? null : <Link href="/projects/new" className="quiet-link text-sm">Post a project</Link>}
           </div>
           {employerProjects.length ? (
-            <div className="mt-4 divide-y divide-slate-200">
-              {employerProjects.map((project) => (
-                <Link key={project.id} href={project.acceptedSeekerId ? `/projects/${project.slug}/workspace` : `/projects/${project.slug}`} className="flex flex-wrap items-center justify-between gap-3 py-4">
-                  <span>
-                    <span className="block font-semibold">{project.title}</span>
-                    <span className="mt-1 block text-xs text-slate-500">{projectStatusLabel(asProjectStatus(project.status))} · {formatProjectMoney(project.budgetMinor, project.currency)}{project.escrow ? ` · ${escrowStatusLabel(asEscrowStatus(project.escrow.status))}` : ""}</span>
-                    <span className="mt-1 block text-xs text-slate-700">{nextProjectAction({
-                      status: asProjectStatus(project.status),
+            <div className="scan-list">
+              {employerProjects.map((project) => {
+                const status = asProjectStatus(project.status);
+                return (
+                <Link key={project.id} href={project.acceptedSeekerId ? `/projects/${project.slug}/workspace` : `/projects/${project.slug}`} className="scan-row">
+                  <span className="scan-row-main">
+                    <span className="scan-row-title">{project.title}</span>
+                    <span className="scan-row-meta">{formatProjectMoney(project.budgetMinor, project.currency)} · {project._count.applications} applicants</span>
+                    <span className="scan-row-next">{nextProjectAction({
+                      status,
                       viewer: "employer",
                       applied: false,
                       invitePending: false,
@@ -150,15 +222,18 @@ export default async function EmployerHome({
                       paymentConfigured,
                     })}</span>
                   </span>
-                  <span className="text-sm text-slate-500">{project._count.applications} applicants</span>
+                  <span className="scan-row-badges">
+                    <span className={`status-badge ${projectTone(status)}`}>{projectStatusLabel(status)}</span>
+                    {project.escrow ? <span className={`status-badge ${escrowTone(asEscrowStatus(project.escrow.status))}`}>{escrowStatusLabel(asEscrowStatus(project.escrow.status))}</span> : null}
+                  </span>
                 </Link>
-              ))}
+                );
+              })}
             </div>
           ) : (
-            <div className="empty-state mt-4">
-              <h3>No active projects yet</h3>
-              <p>Post deliverables, skills, a timeline, and a budget. Applicants and the next action show up here.</p>
-              <Button href="/projects/new">Post a project</Button>
+            <div className="mt-4 grid gap-3">
+              <ExampleProjectCards note="Example. No projects yet. A real brief shows the budget, skills, status, and next action." />
+              {nextStep.href === "/projects/new" ? null : <Button href="/projects/new" className="w-full sm:w-auto">Post a project</Button>}
             </div>
           )}
         </Card>
@@ -182,7 +257,7 @@ export default async function EmployerHome({
               >
                 <span>
                   <span className="block font-semibold">{job.title}</span>
-                  <span className="mt-1 block text-xs text-slate-500">{job.location} · {job.status}</span>
+                  <span className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">{job.location} <span className={`status-badge ${jobTone(job.status)}`}>{job.status}</span></span>
                 </span>
                 <span className="flex gap-5 text-sm">
                   <span><strong>{job.views.toLocaleString()}</strong> <span className="text-slate-500">views</span></span>
@@ -192,11 +267,9 @@ export default async function EmployerHome({
             ))}
           </div>
         ) : (
-          <div className="workspace-empty-state mt-4">
-            <span aria-hidden="true" className="grid h-11 w-11 place-items-center rounded-full bg-emerald-100 text-xl text-emerald-800">+</span>
-            <h3 className="font-semibold">Your hiring story starts with one role</h3>
-            <p className="max-w-md text-sm text-slate-500">Post a clear, detailed opportunity and follow its views and applicants here.</p>
-            <Button href="#post-job" className="mt-1">Create your first role</Button>
+          <div className="mt-4 grid gap-3">
+            <ExampleJobCards note="Example. No roles yet. A live role shows views and applicants beside the title." />
+            <Button href="#post-job" className="w-full sm:w-auto">Create your first role</Button>
           </div>
         )}
       </Card>
@@ -234,6 +307,10 @@ export default async function EmployerHome({
                   {WORK_ARRANGEMENTS.map((arrangement) => <option key={arrangement} value={arrangement}>{arrangement}</option>)}
                 </select>
               </label>
+              <label className="flex items-start gap-2 text-sm md:col-span-2">
+                <input type="checkbox" name="openToFirstProject" value="yes" />
+                <span>Open to a first verified project. Junior-friendly.</span>
+              </label>
               <label className="block text-sm">
                 <span className="text-slate-500">Experience level</span>
                 <select name="experienceLevel" defaultValue="mid" className="theme-input mt-1 w-full rounded-xl border px-3 py-2">
@@ -243,6 +320,7 @@ export default async function EmployerHome({
             </fieldset>
             <fieldset className="dashboard-form-section space-y-3">
               <legend>What the role offers</legend>
+              <ResponseWindowField />
               <Field name="benefits" label="Benefits (comma separated)" />
               <Field name="descriptionMd" label="Description (at least 40 characters)" textarea required minLength={40} maxLength={20000} />
             </fieldset>
@@ -251,7 +329,7 @@ export default async function EmployerHome({
         </Card>
         <Card id="bulk-upload" className="workspace-panel">
           <h2 className="text-lg font-semibold">Bulk upload (CSV)</h2>
-          <p className="mt-2 text-sm text-slate-500">Columns: title, location, description, skills, salaryMin, salaryMax, currency, jobType, remote, experience, benefits. Quote fields that contain commas.</p>
+          <p className="mt-2 text-sm text-slate-500">Columns: title, location, description, skills, salaryMin, salaryMax, currency, jobType, remote, experience, benefits, responsehours. Quote fields that contain commas. A missing reply window is saved as within 3 days.</p>
           <form className="mt-4 space-y-3" action="/api/jobs/bulk" method="post">
             <textarea name="csv" rows={8} required className="theme-input w-full rounded-xl border px-3 py-2 text-sm" placeholder="Paste the header row and job rows here..." />
             <details className="rounded-xl border border-slate-200 px-3 py-2 text-sm">
@@ -267,7 +345,6 @@ export default async function EmployerHome({
       <h2 id="employer-applicants-title" className="dashboard-group-title">Applicants</h2>
       <Card id="applicant-pipeline" className="workspace-panel">
         <h2 className="text-lg font-semibold">Applicant pipeline</h2>
-        <p className="mt-1 text-sm text-slate-500">Move each candidate to the next stage. Hiring needs a sample project, a CV, three skill points, and a paid Direct Connect for that job.</p>
         {query.awardError ? <p role="alert" className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{query.awardError.slice(0, 300)}</p> : null}
         <div className="mt-3"><TalentFilters action="/employer" skill={query.skill} sort={query.sort} /></div>
         {applications.length ? (
@@ -344,7 +421,7 @@ export default async function EmployerHome({
                             {APPLICATION_STAGES.map((option) => <option key={option} value={option}>{option.replaceAll("_", " ")}</option>)}
                           </select>
                         </label>
-                        <button className="quiet-link mt-2 text-xs">Update stage</button>
+                        <button className="row-submit">Update stage</button>
                       </form>
                       </article>
                     ))}
@@ -354,27 +431,19 @@ export default async function EmployerHome({
             ))}
           </div>
         ) : (
-          <div className="workspace-empty-state mt-4">
-            <span aria-hidden="true" className="grid h-11 w-11 place-items-center rounded-full bg-sky-100 text-xl text-sky-800">◎</span>
-            <h3 className="font-semibold">Your applicant pipeline is ready</h3>
-            <p className="max-w-md text-sm text-slate-500">Candidates will appear here as soon as they apply to one of your roles.</p>
-            <Button href={jobs.length ? "#employer-performance" : "#post-job"} className="mt-1">
+          <div className="mt-4 grid gap-3">
+            <ExampleApplicantList />
+            <Button href={jobs.length ? "#employer-performance" : "#post-job"} className="w-full sm:w-auto">
               {jobs.length ? "Review your roles" : "Create your first role"}
             </Button>
           </div>
         )}
       </Card>
       </section>
+      {user.role === "employer" ? (
+        <RateUs posted={rating !== null} stars={rating?.stars ?? null} serviceEmail={contacts.service} supportEmail={contacts.support} />
+      ) : null}
     </div>
   );
 }
 
-function WorkspaceStat({ label, value, detail }: { label: string; value: string; detail: string }) {
-  return (
-    <Card className="workspace-stat">
-      <p className="text-sm font-medium text-slate-500">{label}</p>
-      <p className="mt-2 text-2xl font-semibold tracking-tight tabular-nums">{value}</p>
-      <p className="mt-1 text-xs text-slate-500">{detail}</p>
-    </Card>
-  );
-}

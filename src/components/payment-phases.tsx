@@ -52,8 +52,8 @@ export function PaymentPhases({
       </ol>
       <p className="mt-3 text-sm leading-6 text-slate-600">
         {phase === "failed"
-          ? "Paystack reported that this payment did not succeed."
-          : "Enter the PIN or OTP on the Paystack page, not on Raccoon. These steps turn green together when the signed Paystack webhook matches the amount, currency, and reference."}
+          ? "Direct Connect reported that this payment did not succeed."
+          : "Confirm the Direct Connect fee. These steps turn green together when the payment matches the amount, currency, and reference."}
       </p>
       {open ? (
         <div role="dialog" aria-modal="true" aria-labelledby="payment-ready-title" className="fixed inset-0 z-50 grid place-items-center bg-slate-950/40 p-4">

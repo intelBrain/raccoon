@@ -1,15 +1,24 @@
 import { prisma } from "@/lib/db";
-import { readHomepageHeader, type HomepageHeaderOverride } from "@/lib/homepage-header";
+import { readHomepageCopy, readHomepageHeader, type HomepageCopy, type HomepageHeaderOverride } from "@/lib/homepage-header";
 
 const KEY = "homepage_header";
 
-export async function getHomepageHeaderOverride() {
+export async function getHomepagePresentation() {
   const flag = await prisma.featureFlag.findUnique({ where: { key: KEY } });
-  return readHomepageHeader(flag?.payload);
+  return {
+    header: readHomepageHeader(flag?.payload),
+    copy: readHomepageCopy(flag?.payload),
+  };
 }
 
-export async function saveHomepageHeader(header: HomepageHeaderOverride, actorId: string) {
-  const payload = JSON.stringify(header);
+export async function getHomepageHeaderOverride() {
+  const presentation = await getHomepagePresentation();
+  return presentation.header;
+}
+
+export async function saveHomepageHeader(header: HomepageHeaderOverride, copy: HomepageCopy, actorId: string) {
+  const saved = { ...header, copy };
+  const payload = JSON.stringify(saved);
   return prisma.$transaction(async (transaction) => {
     const flag = await transaction.featureFlag.upsert({
       where: { key: KEY },
@@ -22,9 +31,12 @@ export async function saveHomepageHeader(header: HomepageHeaderOverride, actorId
         entity: "FeatureFlag",
         entityId: flag.id,
         userId: actorId,
-        metadata: JSON.stringify(header),
+        metadata: payload,
       },
     });
-    return readHomepageHeader(flag.payload);
+    return {
+      header: readHomepageHeader(flag.payload),
+      copy: readHomepageCopy(flag.payload),
+    };
   });
 }

@@ -26,7 +26,8 @@ export function HelpChat({ pairs = [] }: { pairs?: readonly GuidePair[] }) {
     },
   ]);
   const nextMessageId = useRef(1);
-  const endRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const logRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const launcherRef = useRef<HTMLButtonElement>(null);
   const closeChat = useCallback(() => {
@@ -35,12 +36,76 @@ export function HelpChat({ pairs = [] }: { pairs?: readonly GuidePair[] }) {
   }, []);
 
   useEffect(() => {
-    if (open) inputRef.current?.focus();
+    if (open) inputRef.current?.focus({ preventScroll: true });
   }, [open]);
 
   useEffect(() => {
-    if (open) endRef.current?.scrollIntoView({ block: "end" });
+    if (!open) return;
+    const log = logRef.current;
+    if (!log) return;
+    const reveal = () => {
+      log.scrollTop = log.scrollHeight;
+    };
+    reveal();
+    const frame = window.requestAnimationFrame(reveal);
+    return () => window.cancelAnimationFrame(frame);
   }, [open, messages]);
+
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!open || !root) return;
+    const viewport = window.visualViewport;
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:fixed;padding-bottom:env(safe-area-inset-bottom);visibility:hidden;pointer-events:none";
+    document.body.appendChild(probe);
+    const safeBottom = Number.parseFloat(getComputedStyle(probe).paddingBottom) || 0;
+    probe.remove();
+
+    function lengthPx(value: string) {
+      const raw = value.trim();
+      const amount = Number.parseFloat(raw);
+      if (!Number.isFinite(amount)) return 0;
+      if (raw.endsWith("rem")) {
+        const rootSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+        return amount * (Number.isFinite(rootSize) ? rootSize : 16);
+      }
+      return amount;
+    }
+
+    function place() {
+      const node = rootRef.current;
+      if (!node) return;
+      const layoutHeight = window.innerHeight;
+      const visibleHeight = viewport?.height ?? layoutHeight;
+      const offsetTop = viewport?.offsetTop ?? 0;
+      const keyboard = Math.max(0, layoutHeight - visibleHeight - offsetTop);
+      const lift = lengthPx(getComputedStyle(node).getPropertyValue("--help-lift"));
+      const typing = keyboard > 80;
+      const tail = typing ? 8 : Math.max(12, safeBottom);
+      const bottom = (typing ? keyboard : lift) + tail;
+      const available = Math.max(160, visibleHeight - 12 - (typing ? 8 : lift + tail));
+      node.style.setProperty("--help-bottom", `${Math.round(bottom)}px`);
+      node.style.setProperty("--help-height", `${Math.round(Math.min(available, 544))}px`);
+      node.toggleAttribute("data-keyboard", typing);
+    }
+
+    place();
+    const settle = [60, 180, 420].map((delay) => window.setTimeout(place, delay));
+    viewport?.addEventListener("resize", place);
+    viewport?.addEventListener("scroll", place);
+    window.addEventListener("resize", place);
+    root.addEventListener("focusin", place);
+    return () => {
+      settle.forEach((timer) => window.clearTimeout(timer));
+      viewport?.removeEventListener("resize", place);
+      viewport?.removeEventListener("scroll", place);
+      window.removeEventListener("resize", place);
+      root.removeEventListener("focusin", place);
+      root.style.removeProperty("--help-bottom");
+      root.style.removeProperty("--help-height");
+      root.removeAttribute("data-keyboard");
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -63,6 +128,7 @@ export function HelpChat({ pairs = [] }: { pairs?: readonly GuidePair[] }) {
       assistantMessage,
     ]);
     setInput("");
+    window.requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -71,22 +137,23 @@ export function HelpChat({ pairs = [] }: { pairs?: readonly GuidePair[] }) {
   }
 
   return (
-    <div className="help-chat-root">
+    <div className="help-chat-root" ref={rootRef} data-open={open ? "true" : "false"}>
       {open ? (
         <section className="help-chat-panel support-view-font" role="dialog" aria-modal="false" aria-labelledby="help-chat-title">
           <header className="help-chat-header">
             <div className="flex items-center gap-3">
-              <span className="help-chat-avatar" aria-hidden="true">
-                <Image src="/raccoon-icon.png" alt="" width={40} height={40} className="raccoon-yawn" />
+              <span className="help-chat-avatar theme-mark" aria-hidden="true">
+                <Image src="/raccoon-icon.png" alt="" width={40} height={40} className="theme-mark-light raccoon-yawn" style={{ width: "1.4rem", height: "1.4rem" }} />
+                <Image src="/raccoon-icon-on-dark.png" alt="" width={40} height={40} className="theme-mark-dark raccoon-yawn" style={{ width: "1.4rem", height: "1.4rem" }} />
               </span>
               <div>
-                <h2 id="help-chat-title" className="text-sm font-semibold">Aria</h2>
-                <p className="mt-0.5 text-xs">Quick answers to common questions</p>
+                <h2 id="help-chat-title" className="text-sm font-semibold">Raccoon</h2>
+                <p className="help-chat-status"><span className="help-chat-online" aria-hidden="true" />Support is online</p>
               </div>
             </div>
             <button type="button" className="help-chat-close" onClick={closeChat} aria-label="Close help chat">×</button>
           </header>
-          <div className="help-chat-messages" role="log" aria-live="polite" aria-relevant="additions text">
+          <div className="help-chat-messages" ref={logRef} role="log" aria-live="polite" aria-relevant="additions text">
             {messages.map((message) => (
               <div key={message.id} className={`help-chat-message ${message.from === "user" ? "help-chat-user-message" : ""}`}>
                 <p>{message.text}</p>
@@ -99,7 +166,6 @@ export function HelpChat({ pairs = [] }: { pairs?: readonly GuidePair[] }) {
                 ) : null}
               </div>
             ))}
-            <div ref={endRef} />
           </div>
           {messages.length === 1 ? (
             <div className="help-chat-suggestions" aria-label="Suggested questions">
@@ -130,13 +196,17 @@ export function HelpChat({ pairs = [] }: { pairs?: readonly GuidePair[] }) {
         className="help-chat-launcher"
         onClick={() => open ? closeChat() : setOpen(true)}
         aria-expanded={open}
-        aria-label={open ? "Close Raccoon help chat" : "Open Raccoon help chat"}
-        title={open ? "Close Raccoon help chat" : "Open Raccoon help chat"}
+        aria-label={open ? "Close Raccoon help chat" : "Open Raccoon help chat. Support is online"}
+        title={open ? "Close Raccoon help chat" : "Support is online"}
       >
         {open ? (
           <span aria-hidden="true" className="text-2xl leading-none">×</span>
         ) : (
-          <Image src="/raccoon-icon.png" alt="" width={50} height={50} className="raccoon-yawn" />
+          <span className="theme-mark">
+            <Image src="/raccoon-icon.png" alt="" width={50} height={50} className="theme-mark-light raccoon-yawn" style={{ width: "2rem", height: "2rem" }} />
+            <Image src="/raccoon-icon-on-dark.png" alt="" width={50} height={50} className="theme-mark-dark raccoon-yawn" style={{ width: "2rem", height: "2rem" }} />
+            <span className="help-chat-online help-chat-launcher-online" aria-hidden="true" />
+          </span>
         )}
       </button>
     </div>

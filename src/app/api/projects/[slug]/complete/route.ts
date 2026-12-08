@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
+import { prisma } from "@/lib/db";
 import { parseOutcomeNote } from "@/lib/project-loop";
 import { projectErrorResponse } from "@/lib/project-http";
 import { markProjectComplete } from "@/lib/projects";
@@ -25,6 +26,21 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   try {
     const user = await requireUser();
     const result = await markProjectComplete(user, slug, await readOutcome(request));
+    if (result.released && user.role === "seeker") {
+      const card = await prisma.portfolioItem.findFirst({
+        where: { project: { slug }, seekerId: user.id, verificationRevoked: false },
+        select: { id: true },
+      });
+      if (card) {
+        const [own, credited] = await Promise.all([
+          prisma.portfolioItem.count({ where: { seekerId: user.id, verificationRevoked: false } }),
+          prisma.teamOutcomeCredit.count({
+            where: { seekerId: user.id, portfolioItem: { verificationRevoked: false, NOT: { seekerId: user.id } } },
+          }),
+        ]);
+        if (own + credited === 1) return redirectToPath(`/portfolio/${card.id}/ready`);
+      }
+    }
     const query = new URLSearchParams();
     if (result.released) query.set("completed", "1");
     else query.set("notice", result.reason);

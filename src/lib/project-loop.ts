@@ -1,3 +1,6 @@
+import { skillKeys } from "./matching.ts";
+import { parseResponseHours } from "./response-window.ts";
+import { parseExperienceFit, parsePaymentSplit, parseShowTeamNames, parseTeamSize } from "./pathways.ts";
 import { hasSampleProject, hasSkillFit } from "./profile-policy.ts";
 
 export const PROJECT_STATUSES = ["open", "accepted", "in_progress", "completed", "cancelled"] as const;
@@ -52,6 +55,11 @@ export type ParsedProjectInput = {
   budgetMinor: number;
   currency: string;
   deadlineAt: Date | null;
+  teamSize: number;
+  paymentSplit: "leader" | "equal";
+  experienceFit: "any" | "first-project";
+  showTeamNames: boolean;
+  responseHours: number;
 };
 
 export const VERIFIED_BADGE = "Verified on Raccoon";
@@ -69,8 +77,8 @@ export type FxQuote = {
   date: string;
 };
 
-const UNCONFIRMED = "Paystack has not confirmed this payment. The talent has not been paid.";
-const MISMATCH = "The Paystack confirmation does not match this project's amount, currency, or reference. Payment was not released.";
+const UNCONFIRMED = "Direct Connect has not confirmed this payment. The talent has not been paid.";
+const MISMATCH = "The Direct Connect confirmation does not match this project's amount, currency, or reference. Payment was not released.";
 const BOTH_MARKS = "Both the business and the talent must mark the project complete.";
 
 export function paystackIsConfigured(secret: string | undefined) {
@@ -93,11 +101,11 @@ export function projectStatusLabel(status: ProjectStatus) {
 }
 
 export function escrowStatusLabel(status: EscrowStatus) {
-  if (status === "awaiting_payment") return "Awaiting payment";
-  if (status === "held") return "Held";
-  if (status === "released") return "Released";
+  if (status === "awaiting_payment") return "Payment due";
+  if (status === "held") return "Held securely";
+  if (status === "released") return "Paid out";
   if (status === "refunded") return "Refunded";
-  return "Failed";
+  return "Not paid";
 }
 
 export function formatProjectMoney(amountMinor: number, currency: string) {
@@ -130,13 +138,14 @@ export function rankOpenProjects<T extends { skills: string[]; createdAt: number
 }
 
 export function matchingSkillNames(left: string[], right: string[]) {
-  const wanted = new Set(right.map((skill) => skill.trim().toLowerCase()).filter(Boolean));
+  const wanted = skillKeys(right);
   const names: string[] = [];
   const seen = new Set<string>();
   for (const skill of left) {
     const trimmed = skill.trim();
     const key = trimmed.toLowerCase();
-    if (!key || !wanted.has(key) || seen.has(key)) continue;
+    if (!key || seen.has(key)) continue;
+    if (![...skillKeys([trimmed])].some((item) => wanted.has(item))) continue;
     seen.add(key);
     names.push(trimmed);
   }
@@ -145,18 +154,21 @@ export function matchingSkillNames(left: string[], right: string[]) {
 
 export function similarCompletedCount(verifiedSkillSets: string[][], overlap: string[]) {
   if (overlap.length === 0) return 0;
-  const wanted = new Set(overlap.map((skill) => skill.trim().toLowerCase()).filter(Boolean));
-  if (wanted.size === 0) return 0;
-  return verifiedSkillSets.filter((skills) => skills.some((skill) => wanted.has(skill.trim().toLowerCase()))).length;
+  const wanted = [...skillKeys(overlap)];
+  if (wanted.length === 0) return 0;
+  return verifiedSkillSets.filter((skills) => {
+    const keys = skillKeys(skills);
+    return wanted.some((skill) => keys.has(skill));
+  }).length;
 }
 
 export function matchReason(overlap: string[], similarCompleted: number) {
   const names = overlap.map((skill) => skill.trim()).filter(Boolean);
   if (names.length === 0) return "Open to new talent";
   const count = Number.isFinite(similarCompleted) && similarCompleted > 0 ? Math.floor(similarCompleted) : 0;
-  if (count === 0) return `Skill match: ${names.slice(0, 4).join(", ")}`;
+  if (count === 0) return `Skill match · ${names.slice(0, 3).join(", ")}`;
   const noun = count === 1 ? "project" : "projects";
-  return `Strong match: ${count} similar completed ${noun}`;
+  return `Strong skill match · ${count} similar ${noun} completed`;
 }
 
 function text(value: unknown) {
@@ -177,6 +189,31 @@ export function parseProjectBudget(value: unknown) {
     throw new Error("Enter a budget from 1.00 to 1,000,000.00. The amount is stored in the currency you chose.");
   }
   return minor;
+}
+
+export function parsePayRange(min: unknown, max: unknown) {
+  const minMinor = parseProjectBudget(min);
+  const maxMinor = parseProjectBudget(max);
+  if (minMinor > maxMinor) throw new Error("The lowest pay cannot be higher than the highest pay.");
+  return { minMinor, maxMinor };
+}
+
+export function postedPayRange(minMinor: number | null | undefined, maxMinor: number | null | undefined) {
+  if (minMinor == null || maxMinor == null) return null;
+  if (!Number.isSafeInteger(minMinor) || !Number.isSafeInteger(maxMinor) || minMinor > maxMinor) return null;
+  return { minMinor, maxMinor };
+}
+
+/** Preferred pay is required only when the project posted a range. The quote must sit inside that range. */
+export function parsePreferredPay(value: unknown, range: { minMinor: number; maxMinor: number } | null) {
+  const empty = value == null || (typeof value === "string" && value.trim() === "");
+  if (!range) return null;
+  if (empty) throw new Error("Enter your preferred pay inside the posted range.");
+  const quote = parseProjectBudget(value);
+  if (quote < range.minMinor || quote > range.maxMinor) {
+    throw new Error("Enter a preferred pay inside the posted range.");
+  }
+  return quote;
 }
 
 export function parseProjectSkills(value: unknown) {
@@ -200,19 +237,21 @@ export function parseProjectSkills(value: unknown) {
   return skills;
 }
 
-export function parseProjectInput(input: Record<string, unknown>): ParsedProjectInput {
+export function parseProjectInput(input: Record<string, unknown>, limits?: { minDeliverables?: number }): ParsedProjectInput {
+  const minDeliverables = limits?.minDeliverables ?? 20;
   const title = text(input.title);
   const deliverables = text(input.deliverables);
   const timeline = text(input.timeline);
   const currency = text(input.currency).toUpperCase();
   if (title.length < 4 || title.length > 80) throw new Error("Enter a project title between 4 and 80 characters.");
-  if (deliverables.length < 20 || deliverables.length > 2000) {
-    throw new Error("Describe the deliverables in 20 to 2000 characters.");
+  if (deliverables.length < minDeliverables || deliverables.length > 2000) {
+    throw new Error(`Describe the deliverables in ${minDeliverables} to 2000 characters.`);
   }
   if (timeline.length < 2 || timeline.length > 80) throw new Error("Enter a timeline, such as 2 weeks or 10 days.");
   if (!/^[A-Z]{3}$/.test(currency)) {
     throw new Error("Choose a 3-letter currency. The budget is stored in that currency.");
   }
+  const teamSize = parseTeamSize(input.teamSize);
   return {
     title,
     deliverables,
@@ -221,6 +260,11 @@ export function parseProjectInput(input: Record<string, unknown>): ParsedProject
     budgetMinor: parseProjectBudget(input.budget),
     currency,
     deadlineAt: parseOptionalDeadline(input.deadlineAt),
+    teamSize,
+    paymentSplit: parsePaymentSplit(input.paymentSplit, teamSize),
+    experienceFit: parseExperienceFit(input.experienceFit ?? input.firstProject),
+    showTeamNames: parseShowTeamNames(input.showTeamNames),
+    responseHours: parseResponseHours(input.responseHours),
   };
 }
 
@@ -349,18 +393,18 @@ export function nextProjectAction(input: {
   if (input.status === "accepted") {
     if (input.viewer === "employer") {
       if (!input.paymentConfigured) return "Next: payment is not configured. The talent has not been paid.";
-      if (input.escrowStatus === "failed") return "Next: payment failed. Try Paystack again. The talent has not been paid.";
+      if (input.escrowStatus === "failed") return "Next: payment failed. Try Direct Connect again. The talent has not been paid.";
       if (input.escrowStatus === "held" || input.escrowStatus === "released") return "Next: open the workspace.";
-      return "Next: pay with Paystack. Funds are held only after Paystack confirms the charge.";
+      return "Next: pay the Direct Connect fee. Funds are held only after Direct Connect confirms the charge.";
     }
-    return "Next: waiting for payment. Work is paid only after Paystack confirms the charge.";
+    return "Next: waiting for payment. Work is paid only after Direct Connect confirms the charge.";
   }
   if (!input.viewerMarked) return "Next: mark complete when the work is delivered. An outcome note is optional.";
   if (!input.otherMarked) return "Next: waiting for the other side to mark complete.";
   if (input.escrowStatus === "released") return "Next: payment is released.";
   if (!input.paymentConfigured) return "Payment is not configured. The talent has not been paid.";
   if (input.escrowStatus === "failed") return "Payment failed. The talent has not been paid.";
-  return "Next: waiting for Paystack to confirm the same amount, currency, and reference.";
+  return "Next: waiting for Direct Connect to confirm the same amount, currency, and reference.";
 }
 
 export function parseProjectMessage(value: unknown) {
@@ -405,9 +449,9 @@ export function holdProjectFunds(input: FundsProofInput): HoldDecision {
     return unchangedHold(input, "Payment release is a separate step. Holding funds does not add a portfolio item.");
   }
   const proof = proofMatches(input);
-  if (proof === "missing") return unchangedHold(input, "Paystack has not confirmed this payment.");
+  if (proof === "missing") return unchangedHold(input, "Direct Connect has not confirmed this payment.");
   if (proof === "mismatch") return unchangedHold(input, MISMATCH);
-  if (proof === "failed") return unchangedHold(input, "Paystack reported this payment as failed. The talent has not been paid.", "failed");
+  if (proof === "failed") return unchangedHold(input, "Direct Connect reported this payment as failed. The talent has not been paid.", "failed");
   if (input.projectStatus === "cancelled") {
     return {
       projectStatus: "cancelled",
@@ -430,7 +474,7 @@ export function holdProjectFunds(input: FundsProofInput): HoldDecision {
     held: true,
     releasePayment: false,
     createPortfolio: false,
-    reason: "Paystack confirmed the payment. Funds are held until both sides mark the project complete.",
+    reason: "Direct Connect confirmed the payment. Funds are held until both sides mark the project complete.",
   };
 }
 
@@ -469,14 +513,14 @@ export function settleProject(input: SettlementInput): SettlementDecision {
   if (proof === "missing") return refuseSettlement(input, UNCONFIRMED);
   if (proof === "mismatch") return refuseSettlement(input, MISMATCH);
   if (proof === "failed") {
-    return refuseSettlement(input, "Paystack reported this payment as failed. The talent has not been paid.", "failed");
+    return refuseSettlement(input, "Direct Connect reported this payment as failed. The talent has not been paid.", "failed");
   }
   return {
     projectStatus: "completed",
     escrowStatus: "released",
     releasePayment: true,
     createPortfolio: true,
-    reason: "Both sides marked the project complete and Paystack confirmed the payment.",
+    reason: "Both sides marked the project complete and Direct Connect confirmed the payment.",
   };
 }
 
@@ -568,13 +612,14 @@ export type AwardInput = {
   skillFit: string[];
   paidDirectConnect: boolean;
   kycStatus?: string;
+  requireCv?: boolean;
 };
 
 export function awardGaps(input: AwardInput) {
   void input.kycStatus;
   const gaps: string[] = [];
   if (!hasSampleProject(input.sampleTitle, input.sampleSummary)) gaps.push("sample project");
-  if (!input.hasCv) gaps.push("CV");
+  if (input.requireCv !== false && !input.hasCv) gaps.push("CV");
   if (!hasSkillFit(input.skillFit)) gaps.push("three skill points");
   if (!input.paidDirectConnect) gaps.push("paid Direct Connect");
   return gaps;
@@ -589,6 +634,16 @@ export function awardRefusal(gaps: string[]) {
 export function canAward(input: AwardInput) {
   const gaps = awardGaps(input);
   return { allowed: gaps.length === 0, gaps, message: awardRefusal(gaps) };
+}
+
+export function projectDepositMinor(agreedMinor: number) {
+  if (!Number.isSafeInteger(agreedMinor) || agreedMinor < 1) return 0;
+  return Math.floor(agreedMinor / 10);
+}
+
+export function depositIsReleasable(done: number, total: number) {
+  if (!Number.isInteger(done) || !Number.isInteger(total) || total < 1 || done < 0) return false;
+  return done / total >= 0.3;
 }
 
 export const DEFAULT_MILESTONE_TITLES = ["Kickoff", "First Delivery", "Final Delivery"] as const;

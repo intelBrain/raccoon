@@ -4,6 +4,7 @@ import { parseJson } from "@/lib/json";
 import { requirePermission, audit, track, currentUser, isPlatformAdmin } from "@/lib/auth";
 import { slugify } from "@/lib/jobs";
 import { parseJobInput } from "@/lib/job-input";
+import { notifyMatchingAlerts } from "@/lib/job-alerts";
 
 export async function GET(request: NextRequest) {
   const user = await currentUser();
@@ -62,17 +63,20 @@ export async function POST(request: NextRequest) {
       remote: input.remote,
       jobType: input.jobType,
       experienceLevel: input.experienceLevel,
+      openToFirstProject: input.openToFirstProject,
       salaryMin: input.salaryMin,
       salaryMax: input.salaryMax,
       currency: input.currency,
       benefits: JSON.stringify(input.benefits),
       source: input.source,
       sourceUrl: input.sourceUrl,
+      responseHours: input.responseHours,
       screeningJson: JSON.stringify([]),
       status: "open",
     },
   });
   await audit("job.create", "Job", job.id, user.id);
   await track("job_post", user.id, { jobId: job.id });
+  await notifyMatchingAlerts([job.id]);
   return NextResponse.json({ job });
 }

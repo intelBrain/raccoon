@@ -13,7 +13,7 @@ export default function PricingPage() {
     {
       kicker: "02",
       title: "Direct Connect",
-      body: "A role-specific connection fee is shown before checkout. Apply after the paid connection is active.",
+      body: "Base fee to apply. 5% after you are paid.",
       href: "/jobs",
       action: "See a role",
       featured: true,
@@ -21,7 +21,7 @@ export default function PricingPage() {
     {
       kicker: "03",
       title: "Subscriptions",
-      body: "Recurring subscription plans are not active yet. This page will not charge a subscription.",
+      body: "Not active. This page does not charge a subscription.",
       href: "/direct-connect-policy",
       action: "Read the policy",
     },
@@ -30,12 +30,8 @@ export default function PricingPage() {
   return (
     <div className="pricing-page space-y-8">
       <header className="pricing-hero">
-        <p className="eyebrow-label">CLEAR BEFORE YOU PAY</p>
-        <h1 className="mt-3 text-4xl font-semibold tracking-tight">Pricing</h1>
-        <p className="mt-3 max-w-2xl text-base leading-7 text-slate-600">
-          Browsing roles is free. Direct Connect shows a one-time fee for the selected role before you confirm.
-          That fee unlocks the connection, not a job or an interview.
-        </p>
+        <h1 className="text-4xl font-semibold tracking-tight">Pricing</h1>
+        <p className="mt-3 max-w-2xl text-base leading-7 text-slate-600">Browsing is free. The base fee completes an application. 5% is due after you are paid.</p>
       </header>
       <div className="grid gap-4 md:grid-cols-3">
         {plans.map((plan) => (
@@ -50,8 +46,7 @@ export default function PricingPage() {
       <Card>
         <h2 className="font-semibold">How payment works</h2>
         <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--secondary)]">
-          Direct Connect fees are collected by Paystack. Enter any PIN on the Paystack page. The connection opens only after the signed Paystack webhook matches the amount, currency, and payment reference.
-          Binance Pay is not offered. A wallet balance is an internal ledger value, not a bank payment.
+          The base fee opens the application. The 5% is a separate payment after the talent is paid. Binance Pay is not offered.
         </p>
       </Card>
     </div>

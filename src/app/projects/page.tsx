@@ -1,11 +1,10 @@
 import Link from "next/link";
 import { ProjectMoney } from "@/components/project-money";
-import { RecentResults } from "@/components/recent-results";
 import { currentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { parseJson } from "@/lib/json";
-import { matchReason, matchingSkillNames, publishedOutcome, rankOpenProjects, savedTimeZone, similarCompletedCount } from "@/lib/project-loop";
-import { Badge, Button, Card } from "@/components/ui";
+import { matchReason, matchingSkillNames, rankOpenProjects, similarCompletedCount } from "@/lib/project-loop";
+import { Button } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +27,7 @@ export default async function ProjectsPage({
   const filters = await searchParams;
   const user = await currentUser();
   const seekerSkills = parseJson<string[]>(user?.seeker?.skills ?? "[]", []);
-  const [projects, applications, portfolioItems, results] = await Promise.all([
+  const [projects, applications, portfolioItems, jobs] = await Promise.all([
     prisma.project.findMany({
       where: { status: "open" },
       include: { employer: { include: { employer: true } } },
@@ -40,11 +39,10 @@ export default async function ProjectsPage({
     user?.role === "seeker"
       ? prisma.portfolioItem.findMany({ where: { seekerId: user.id, verificationRevoked: false }, select: { skills: true } })
       : Promise.resolve([]),
-    prisma.portfolioItem.findMany({
-      where: { verificationRevoked: false },
-      orderBy: { completedAt: "desc" },
-      take: 4,
-      select: { id: true, title: true, skills: true, outcomeSummary: true, deliverablesSummary: true, completedAt: true },
+    prisma.job.findMany({
+      where: { status: "open", deletedAt: null },
+      include: { employer: { include: { employer: true } } },
+      orderBy: { createdAt: "desc" },
     }),
   ]);
   const portfolioSkills = portfolioItems.map((item) => parseJson<string[]>(item.skills, []));
@@ -83,33 +81,33 @@ export default async function ProjectsPage({
     }),
     referenceSkills,
   );
+  const openJobs = jobs.filter((job) => {
+    const skills = parseJson<string[]>(job.skills, []);
+    const company = job.employer.employer?.companyName ?? job.employer.name;
+    const haystack = `${job.title} ${job.descriptionMd} ${job.location} ${company} ${skills.join(" ")}`.toLowerCase();
+    if (q && !haystack.includes(q)) return false;
+    if (skill && !skills.some((item) => item.toLowerCase().includes(skill))) return false;
+    if (type && !haystack.includes(type.toLowerCase())) return false;
+    return true;
+  });
+  const preferFirst = user?.role === "seeker" && (user.seeker?.careerStage === "student" || user.seeker?.careerStage === "early-career");
+  const ordered = preferFirst
+    ? [...listed].sort((left, right) => Number(right.project.experienceFit === "first-project") - Number(left.project.experienceFit === "first-project"))
+    : listed;
 
   return (
     <div className="space-y-6">
       <header className="grid gap-4">
         <div>
-          <p className="eyebrow-label">PROJECTS</p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight">Open projects</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--secondary)]">
-            Each card shows the skills, budget, and timeline. Apply in one click. You are paid when both sides mark the work complete and Paystack confirms the charge.
-          </p>
+          <h1 className="text-3xl font-semibold tracking-tight">Projects</h1>
+          {preferFirst && ordered.some((item) => item.project.experienceFit === "first-project") ? (
+            <p className="context-nudge">Good first projects are listed first.</p>
+          ) : null}
         </div>
         <div className="flex flex-wrap gap-2">
-          {user?.role === "employer" ? <Button href="/projects/new" className="promise-cta">Post a project</Button> : null}
-          {!user ? <Button href="/register?role=employer" className="promise-cta">Post a project</Button> : null}
-          <Button href="/portfolio" variant="ghost">Recent results</Button>
+          {user?.role === "employer" || !user ? <Button href="/projects/new" className="promise-cta">Post a project</Button> : null}
         </div>
       </header>
-      <RecentResults
-        items={results.map((item) => ({
-          id: item.id,
-          title: item.title,
-          skills: item.skills,
-          outcome: publishedOutcome(item.outcomeSummary, item.deliverablesSummary),
-          completedAt: item.completedAt,
-        }))}
-        timeZone={savedTimeZone(user?.attributes)}
-      />
       <form className="project-filters">
         <label>
           <span>Search</span>
@@ -138,44 +136,59 @@ export default async function ProjectsPage({
       </form>
       <p className="text-xs text-[var(--muted)]">Budget filters use the number stored on the project, in that project&apos;s currency. Type matches the title, skills, or deliverables.</p>
       {showingOpen ? <p className="page-note">Nothing matched that search. These are the open projects.</p> : null}
-      {listed.length === 0 ? (
-        <div className="empty-state">
-          <h2>No open projects yet</h2>
-          <p>When a business posts deliverables, skills, a timeline, and a budget, the card shows up here.</p>
-          {user?.role === "seeker" ? null : <Button href={user?.role === "employer" ? "/projects/new" : "/register?role=employer"}>Post a project</Button>}
-        </div>
+      {ordered.length === 0 && openJobs.length === 0 ? (
+        <p className="page-note">No open jobs or projects yet.</p>
       ) : null}
-      <div className="grid gap-4">
-        {listed.map(({ project, skills, overlap, similarCompleted }) => {
-          const company = project.employer.employer?.companyName ?? project.employer.name;
-          return (
-            <Card key={project.id} className="project-card grid gap-3">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <Link href={`/projects/${project.slug}`} className="text-lg font-semibold hover:text-[var(--brand-green)]">{project.title}</Link>
-                  <p className="mt-1 text-sm text-[var(--muted)]">{company}</p>
+      <section className="grid gap-2" aria-label="Open projects">
+        <h2 className="text-lg font-semibold">Projects</h2>
+        {ordered.length === 0 ? <p className="text-sm text-[var(--muted)]">No open projects.</p> : (
+          <div className="scan-list">
+            {ordered.map(({ project, skills, overlap, similarCompleted }) => {
+              const company = project.employer.employer?.companyName ?? project.employer.name;
+              return (
+                <div key={project.id} className="scan-row">
+                  <div className="scan-row-main">
+                    <Link href={`/projects/${project.slug}`} className="scan-row-title">Project · {project.title}</Link>
+                    <p className="scan-row-meta">{company} · {project.timeline} · <ProjectMoney amountMinor={project.budgetMinor} currency={project.currency} /></p>
+                    {project.experienceFit === "first-project" ? <p className="scan-row-next">Good first project</p> : null}
+                    <p className="scan-row-next">{skills.join(", ")}</p>
+                    {user?.role === "seeker" ? <p className="scan-row-next">{matchReason(overlap, similarCompleted)}</p> : null}
+                  </div>
+                  {user?.role === "seeker" ? (
+                    applied.has(project.id) ? <p className="text-sm text-[var(--muted)]">Applied</p> : (
+                      <form action={`/api/projects/${project.slug}/apply`} method="post">
+                        <button className="button-primary promise-cta">Apply</button>
+                      </form>
+                    )
+                  ) : user ? null : (
+                    <Button href={`/login?redirectTo=${encodeURIComponent(`/projects/${project.slug}`)}`}>Sign in to apply</Button>
+                  )}
                 </div>
-                <p className="text-sm font-semibold"><ProjectMoney amountMinor={project.budgetMinor} currency={project.currency} /></p>
-              </div>
-              <p className="text-sm text-[var(--secondary)]">{project.timeline}</p>
-              <p className="line-clamp-3 text-sm text-[var(--secondary)]">{project.deliverables}</p>
-              <div className="project-card-skills">
-                {skills.map((item) => <Badge key={item}>{item}</Badge>)}
-              </div>
-              {user?.role === "seeker" ? <p className="match-reason">{matchReason(overlap, similarCompleted)}</p> : null}
-              {user?.role === "seeker" ? (
-                applied.has(project.id) ? <p className="text-sm text-[var(--muted)]">You applied.</p> : (
-                  <form action={`/api/projects/${project.slug}/apply`} method="post">
-                    <button className="button-primary promise-cta w-full sm:w-auto">Apply</button>
-                  </form>
-                )
-              ) : user ? null : (
-                <Button href={`/login?redirectTo=${encodeURIComponent(`/projects/${project.slug}`)}`} className="w-full sm:w-auto">Sign in to apply</Button>
-              )}
-            </Card>
-          );
-        })}
-      </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+      <section className="grid gap-2" aria-label="Open jobs">
+        <h2 className="text-lg font-semibold">Jobs</h2>
+        {openJobs.length === 0 ? <p className="text-sm text-[var(--muted)]">No open jobs.</p> : (
+          <div className="scan-list">
+            {openJobs.map((job) => {
+              const company = job.employer.employer?.companyName ?? job.employer.name;
+              const skills = parseJson<string[]>(job.skills, []);
+              return (
+                <Link key={job.id} href={`/jobs/${job.slug}`} className="scan-row">
+                  <span className="scan-row-main">
+                    <span className="scan-row-title">Job · {job.title}</span>
+                    <span className="scan-row-meta">{company} · {job.location} · {job.remote} · {job.jobType}</span>
+                    {skills.length ? <span className="scan-row-next">{skills.join(", ")}</span> : null}
+                  </span>
+                </Link>
+              );
+            })}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

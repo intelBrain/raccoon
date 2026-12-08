@@ -1,10 +1,11 @@
-import { redirect } from "next/navigation";
 import { ProjectComposer } from "@/components/project-composer";
 import { currentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { JOB_CURRENCIES } from "@/lib/job-input";
 import { parseJson } from "@/lib/json";
 import { formatProjectMoney, paystackIsConfigured } from "@/lib/project-loop";
+import { getPathwaySettings } from "@/lib/pathways-store";
+import { postProjectReturn } from "@/lib/post-project-return";
 
 export const dynamic = "force-dynamic";
 
@@ -15,9 +16,12 @@ export default async function NewProjectPage({
 }) {
   const query = await searchParams;
   const user = await currentUser();
-  if (!user) redirect("/login");
-  if (user.role !== "employer") redirect("/projects");
-  const source = query.rehire
+  const canPost = user?.role === "employer";
+  const returnQuery = new URLSearchParams();
+  if (query.rehire) returnQuery.set("rehire", query.rehire);
+  if (query.from) returnQuery.set("from", query.from);
+  const composer = postProjectReturn(`/projects/new${returnQuery.size ? `?${returnQuery}` : ""}`) ?? "/projects/new";
+  const source = user?.role === "employer" && query.rehire
     ? await prisma.project.findFirst({
         where: {
           employerId: user.id,
@@ -31,8 +35,8 @@ export default async function NewProjectPage({
     : null;
   const currency = source && JOB_CURRENCIES.includes(source.currency as (typeof JOB_CURRENCIES)[number])
     ? source.currency
-    : JOB_CURRENCIES.includes(user.currency as (typeof JOB_CURRENCIES)[number]) ? user.currency : "USD";
-  const configured = paystackIsConfigured(process.env.PAYSTACK_SECRET_KEY);
+    : user && JOB_CURRENCIES.includes(user.currency as (typeof JOB_CURRENCIES)[number]) ? user.currency : "USD";
+  const [configured, pathways] = [paystackIsConfigured(process.env.PAYSTACK_SECRET_KEY), await getPathwaySettings()];
   const skills = source ? parseJson<string[]>(source.skills, []).join(", ") : "";
   const budget = source ? (source.budgetMinor / 100).toFixed(2) : "";
 
@@ -41,13 +45,17 @@ export default async function NewProjectPage({
       <header>
         <p className="text-xs font-semibold tracking-wide text-emerald-800">POST A PROJECT</p>
         <h1 className="mt-2 text-3xl font-semibold tracking-tight">What do you need done?</h1>
-        <p className="mt-2 text-sm text-slate-600">{source ? `Invite ${source.acceptedSeeker?.name ?? "this talent"} again. Edit the title, skills, and note before sending. They accept, then you accept and pay before the workspace opens.` : "One page. Deliverables, skills, timeline, and budget. Next, you share the project and wait for applicants. You pay when you accept someone."}</p>
+        <p className="mt-2 text-sm text-slate-600">{source ? `Invite ${source.acceptedSeeker?.name ?? "this talent"} again. Edit the title, skills, and note before sending.` : "A business shortcut. Deliverables, skills, timeline, and budget. You pay when the work is done."}</p>
       </header>
       <ProjectComposer
         currencies={JOB_CURRENCIES}
         currency={currency}
         configured={configured}
         error={query.error ? query.error.slice(0, 300) : undefined}
+        allowTeams={pathways.teamProjects}
+        canPost={canPost}
+        signInHref={`/login?redirectTo=${encodeURIComponent(composer)}`}
+        registerHref={`/register?role=employer&redirectTo=${encodeURIComponent(composer)}`}
         source={source ? {
           seekerId: source.acceptedSeekerId ?? "",
           seekerName: source.acceptedSeeker?.name ?? "this talent",

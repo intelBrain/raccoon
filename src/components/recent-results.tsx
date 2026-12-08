@@ -1,7 +1,7 @@
-import Link from "next/link";
+import { ExampleOutcomeCards } from "@/components/example-cards";
 import { LocalizedTimestamp } from "@/components/localized-timestamp";
+import { OutcomeCard } from "@/components/outcome-card";
 import { parseJson } from "@/lib/json";
-import { VERIFIED_BADGE } from "@/lib/project-loop";
 
 export type ResultCard = {
   id: string;
@@ -22,26 +22,27 @@ export function RecentResults({
 }) {
   if (!items.length) {
     return (
-      <section className="grid gap-2" aria-labelledby="recent-results-title">
-        <h2 id="recent-results-title" className="text-lg font-semibold">{heading}</h2>
-        <p className="text-sm text-slate-600">No verified results yet.</p>
+      <section className="grid gap-2" aria-labelledby={heading ? "recent-results-title" : undefined} aria-label={heading ? undefined : "Verified outcome cards"}>
+        {heading ? <h2 id="recent-results-title" className="text-lg font-semibold">{heading}</h2> : null}
+        <ExampleOutcomeCards note="Example. No released results yet." />
       </section>
     );
   }
   return (
-    <section className="grid gap-3" aria-labelledby="recent-results-title">
-      <h2 id="recent-results-title" className="text-lg font-semibold">{heading}</h2>
+    <section className="grid gap-3" aria-labelledby={heading ? "recent-results-title" : undefined} aria-label={heading ? undefined : "Verified outcome cards"}>
+      {heading ? <h2 id="recent-results-title" className="text-lg font-semibold">{heading}</h2> : null}
       <div className="grid gap-3 md:grid-cols-2">
         {items.map((item) => {
           const skills = parseJson<string[]>(item.skills, []);
           return (
-            <Link key={item.id} href={`/portfolio/${item.id}`} className="outcome-card">
-              <span className="outcome-card-badge">{VERIFIED_BADGE}</span>
-              <span className="outcome-card-title">{item.title}</span>
-              {skills.length ? <span className="outcome-card-skills">{skills.join(" · ")}</span> : null}
-              <span className="outcome-card-outcome">{item.outcome}</span>
-              <LocalizedTimestamp dateTime={item.completedAt.toISOString()} timeZone={timeZone} className="outcome-card-meta" />
-            </Link>
+            <OutcomeCard
+              key={item.id}
+              href={`/portfolio/${item.id}`}
+              title={item.title}
+              skills={skills}
+              outcome={item.outcome}
+              date={<LocalizedTimestamp dateTime={item.completedAt.toISOString()} timeZone={timeZone} />}
+            />
           );
         })}
       </div>

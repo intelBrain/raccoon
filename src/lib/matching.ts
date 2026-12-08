@@ -7,8 +7,20 @@ function tokens(value: string): Set<string> {
   );
 }
 
+export function skillKeys(skills: string[]) {
+  const keys = new Set<string>();
+  for (const skill of skills) {
+    const key = skill.trim().toLowerCase();
+    if (!key) continue;
+    keys.add(key);
+    const core = key.split(" · ")[0]?.trim();
+    if (core) keys.add(core);
+  }
+  return keys;
+}
+
 export function matchScore(profileSkills: string[], jobSkills: string[], resumeText = ""): number {
-  const profile = new Set(profileSkills.map((s) => s.toLowerCase()));
+  const profile = skillKeys(profileSkills);
   const job = [...new Set(jobSkills.map((s) => s.toLowerCase()))];
   if (job.length === 0) return 40;
   const overlap = job.filter((skill) => profile.has(skill)).length;
@@ -20,7 +32,7 @@ export function matchScore(profileSkills: string[], jobSkills: string[], resumeT
 }
 
 export function skillGaps(profileSkills: string[], jobSkills: string[]): string[] {
-  const profile = new Set(profileSkills.map((s) => s.toLowerCase()));
+  const profile = skillKeys(profileSkills);
   return jobSkills.filter((skill) => !profile.has(skill.toLowerCase()));
 }
 

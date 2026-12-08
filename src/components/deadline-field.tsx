@@ -2,13 +2,14 @@
 
 import { useState } from "react";
 
-export function DeadlineField() {
+export function DeadlineField({ required = false }: { required?: boolean }) {
   const [iso, setIso] = useState("");
   return (
     <label className="block text-sm">
-      <span className="text-[var(--secondary)]">Deadline (optional)</span>
+      <span className="text-[var(--secondary)]">{required ? "Deadline" : "Deadline (optional)"}</span>
       <input
         type="datetime-local"
+        required={required}
         className="theme-input mt-1 min-h-11 w-full rounded-xl border px-3 text-sm"
         onChange={(event) => {
           const value = event.target.value;

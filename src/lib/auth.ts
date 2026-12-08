@@ -1,7 +1,8 @@
 import { cookies } from "next/headers";
+import { cache } from "react";
 import { Prisma } from "@prisma/client";
 import { prisma } from "./db";
-import { hashPassword, otpCode, randomToken, sha256, verifyPassword } from "./crypto";
+import { hashEquals, hashPassword, otpCode, randomToken, sha256, verifyPassword } from "./crypto";
 import { can, type Permission } from "./rbac";
 import { parseJson } from "./json";
 import { canAccessDepartment, isDepartmentId } from "./department-types";
@@ -58,8 +59,8 @@ export async function registerUser(input: {
     user.id,
     "Welcome to Raccoon",
     user.role === "seeker"
-      ? `Hi ${user.name}, your seeker account is ready. Add a sample project, three skill points, and a CV, then pay Direct Connect with Paystack to earn the green checkmark. An identity document is not required.`
-      : `Hi ${user.name}, your employer account is ready. Upload a valid company document and the file check verifies the account automatically.`,
+      ? `Hi ${user.name}, your talent account is ready. Choose up to 20 skills to feature in your bio.`
+      : `Hi ${user.name}, your business account is ready. Upload a valid company document and the file check verifies the account automatically.`,
     "email",
     true,
   );
@@ -100,7 +101,7 @@ export async function verifyOtp(userId: string, code: string, meta?: { ip?: stri
       where: { userId, channel: "email" },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     });
-    if (!challenge || challenge.codeHash !== sha256(code)) throw new Error("Invalid or expired code.");
+    if (!challenge || !hashEquals(challenge.codeHash, sha256(code))) throw new Error("Invalid or expired code.");
     const claimed = await transaction.otpChallenge.updateMany({
       where: {
         id: challenge.id, consumed: false, expiresAt: { gt: new Date() },
@@ -150,7 +151,7 @@ export async function clearSessionCookie() {
   store.delete(COOKIE);
 }
 
-export async function currentUser() {
+export const currentUser = cache(async function currentUser() {
   const store = await cookies();
   const token = store.get(COOKIE)?.value;
   if (!token) return null;
@@ -160,7 +161,7 @@ export async function currentUser() {
   });
   if (!session || session.expiresAt < new Date() || session.user.deletedAt || session.user.status !== "active") return null;
   return session.user;
-}
+});
 
 export async function requireUser() {
   const user = await currentUser();

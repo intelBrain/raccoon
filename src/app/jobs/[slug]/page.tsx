@@ -1,16 +1,19 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { parseJson } from "@/lib/json";
 import { currentUser, isPlatformAdmin } from "@/lib/auth";
-import { Badge, Button, Card, Field } from "@/components/ui";
+import { Badge, Button, Card } from "@/components/ui";
 import { matchScore, skillGaps, LEARNING_MAP } from "@/lib/matching";
-import { demandFromViews, quoteConnection } from "@/lib/pricing";
+import { applicationBaseQuote } from "@/lib/direct-connect-fee-policy";
 import { getApplicationRequirements } from "@/lib/application-policy";
 import { hasCompletedBio } from "@/lib/profile-policy";
 import { isEmployerVerified } from "@/lib/verification";
 import { VerifiedBadge } from "@/components/verified-badge";
-import { getBlackNovemberPromo } from "@/lib/promo";
 import { getDirectConnectBaseFee } from "@/lib/direct-connect-fee";
+import { CoverLetterField } from "@/components/cover-letter-field";
+import { responseWindowLabel } from "@/lib/response-window";
+import { EscrowRailFields } from "@/components/escrow-rail-fields";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +22,7 @@ export default async function JobDetail({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ apply?: string; connectError?: string; payment?: string }>;
+  searchParams: Promise<{ apply?: string; connectError?: string; connect?: string; payment?: string; saved?: string }>;
 }) {
   const [{ slug }, query] = await Promise.all([params, searchParams]);
   const job = await prisma.job.findUnique({
@@ -44,34 +47,31 @@ export default async function JobDetail({
   const salary = job.salaryMin !== null || job.salaryMax !== null
     ? `${job.salaryMin?.toLocaleString() ?? "—"} – ${job.salaryMax?.toLocaleString() ?? "—"} ${job.currency}`
     : "Not specified";
-  const [promo, baseFeeMinor] = await Promise.all([getBlackNovemberPromo(), getDirectConnectBaseFee()]);
-  const quote = quoteConnection({
-    seniority: job.experienceLevel,
-    location: job.location.includes("KE") ? "KE" : "remote",
-    demand: demandFromViews(job.views + 1),
-    userTier: "free",
-    currency: user?.currency ?? "USD",
-    promo,
-    baseFeeMinor,
-  });
-  const paidConnection = user?.role === "seeker"
+  const quote = applicationBaseQuote(await getDirectConnectBaseFee(), job.currency);
+  const savedRole = user?.role === "seeker"
+    ? await prisma.savedJob.findUnique({ where: { userId_jobId: { userId: user.id, jobId: job.id } }, select: { id: true } })
+    : null;
+  const feeConnection = user?.role === "seeker"
     ? await prisma.connection.findFirst({
         where: {
           seekerId: user.id,
           jobId: job.id,
-          paidAt: { not: null },
-          status: { in: ["active", "hired"] },
+          status: { in: ["awaiting_confirmation", "awaiting_release", "held", "active", "hired"] },
         },
-        select: { id: true },
+        orderBy: { createdAt: "desc" },
+        select: { id: true, status: true },
       })
     : null;
+  const paidConnection = feeConnection && (feeConnection.status === "held" || feeConnection.status === "active" || feeConnection.status === "hired") ? feeConnection : null;
   const walletLedger = user?.role === "seeker" && user.wallet
     ? await prisma.walletLedger.aggregate({ where: { walletId: user.wallet.id }, _sum: { amount: true } })
     : null;
   const walletLedgerBalance = walletLedger?._sum.amount ?? 0;
   const canUseWallet = Boolean(
+    quote &&
     user?.wallet &&
     user.wallet.balance === walletLedgerBalance &&
+    user.wallet.currency.toUpperCase() === quote.currency &&
     user.wallet.balance >= quote.totalMinor,
   );
   const hasStripeConfig = Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_WEBHOOK_SECRET);
@@ -95,6 +95,13 @@ export default async function JobDetail({
   const applicationError = query.apply && Object.hasOwn(applicationErrors, query.apply)
     ? applicationErrors[query.apply]
     : null;
+  const coverLetters = user?.role === "seeker" && applicationRequirements.length === 0
+    ? await prisma.coverLetterTemplate.findMany({
+        where: { userId: user.id },
+        orderBy: { name: "asc" },
+        select: { id: true, name: true, body: true },
+      })
+    : [];
 
   return (
     <div className="job-detail grid gap-6 lg:grid-cols-3">
@@ -159,6 +166,7 @@ export default async function JobDetail({
         {user?.role === "seeker" ? (
           <>
             <Card>
+              {paidConnection && responseWindowLabel(job.responseHours) ? <p className="mb-3 text-sm text-slate-300">The business replies {responseWindowLabel(job.responseHours)?.toLowerCase()}.</p> : null}
               <p className="text-sm text-slate-400">Match</p>
               <p className="text-3xl font-semibold">{score}%</p>
               {gaps.length ? (
@@ -186,10 +194,19 @@ export default async function JobDetail({
                   {applicationError}
                 </p>
               ) : null}
+              {query.connect === "sent" ? (
+                <p role="status" className="mt-3 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800">Fee sent. A platform admin will confirm it before you can release it.</p>
+              ) : null}
               {query.connectError ? (
                 <p className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800" role="alert">
                   {query.connectError}
                 </p>
+              ) : null}
+              {query.saved === "role" ? (
+                <p role="status" className="mt-3 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800">Role saved. Find it in your workspace.</p>
+              ) : null}
+              {query.saved === "1" ? (
+                <p role="status" className="mt-3 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800">Business saved.</p>
               ) : null}
               {query.payment === "cancelled" ? (
                 <p role="status" className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">
@@ -199,7 +216,7 @@ export default async function JobDetail({
               {applicationRequirements.length === 0 ? (
                 <form className="mt-3 space-y-3" action="/api/applications" method="post">
                   <input type="hidden" name="jobId" value={job.id} />
-                  <Field name="coverLetter" label="Cover letter" textarea maxLength={4000} />
+                  <CoverLetterField templates={coverLetters} />
                   <fieldset className="space-y-3">
                     <legend className="text-sm font-semibold">Three reasons you&apos;re a strong fit</legend>
                     <p className="text-xs text-slate-500">Share three specific reasons the employer should consider you.</p>
@@ -226,7 +243,7 @@ export default async function JobDetail({
                   <ul className="list-inside list-disc space-y-1 text-sm text-slate-500">
                     {applicationRequirements.includes("bio") ? <li>Complete your bio (at least 40 characters).</li> : null}
                     {applicationRequirements.includes("cv") ? <li>Upload your CV.</li> : null}
-                    {applicationRequirements.includes("connection") ? <li>Pay for Direct Connect on this job.</li> : null}
+                    {applicationRequirements.includes("connection") ? <li>{feeConnection?.status === "awaiting_confirmation" ? "Waiting for the platform to confirm your fee." : feeConnection?.status === "awaiting_release" ? "Release the fee to the platform account." : "Pay for Direct Connect on this job."}</li> : null}
                   </ul>
                   {applicationRequirements.some((requirement) => requirement === "bio" || requirement === "cv") ? (
                     <Button href="/seeker">Complete your profile</Button>
@@ -241,7 +258,16 @@ export default async function JobDetail({
             </Card>
             <Card>
               <h2 className="font-medium">Direct Connect</h2>
-              <p className="mt-2 text-sm text-slate-400">Pay the Direct Connect fee with Paystack. It is recorded only after Paystack confirms the amount, currency, and reference. An identity document is not required.</p>
+              <p className="mt-2 text-sm text-slate-400">Pay the base fee. A platform admin confirms it, then you release it into the platform account. The application opens after that release. After you are hired and paid, you pay 5% of the posted pay.</p>
+              {feeConnection?.status === "awaiting_confirmation" ? <p className="mt-3 text-sm text-amber-200">Fee received. Waiting for the platform to confirm it.</p> : null}
+              {feeConnection?.status === "awaiting_release" ? (
+                <form className="mt-3" action="/api/connections/release" method="post">
+                  <input type="hidden" name="connectionId" value={feeConnection.id} />
+                  <p className="mb-2 text-sm text-emerald-200">Your application is ready. Release the fee to the platform account.</p>
+                  <button className="button-primary min-h-11 rounded-xl px-4 text-sm" type="submit">Release to platform</button>
+                </form>
+              ) : null}
+              {quote ? (
               <ul className="mt-3 space-y-1 text-sm text-slate-300">
                 {quote.lines.map((line) => (
                   <li key={line.label} className="flex justify-between gap-3">
@@ -250,18 +276,26 @@ export default async function JobDetail({
                   </li>
                 ))}
                 <li className="flex justify-between font-medium">
-                  <span>Direct Connect total</span>
+                  <span>Base fee</span>
                   <span>{formatMoney(quote.totalMinor)}</span>
                 </li>
               </ul>
-              <form id="direct-connect" className="mt-4 space-y-2" action="/api/connections" method="post">
+              ) : <p className="mt-3 text-sm text-rose-300">This base fee cannot be collected. Check the role currency.</p>}
+              {quote && !feeConnection ? (
+                <form className="mt-4 grid gap-3" action="/api/connections" method="post">
+                  <input type="hidden" name="jobId" value={job.id} />
+                  <EscrowRailFields legend="Send the fee from Skrill, PayPal, M-Pesa, or a bank account" />
+                  <button className="button-primary min-h-11 rounded-xl px-4 text-sm" type="submit">Send fee</button>
+                </form>
+              ) : null}
+              {quote && !feeConnection ? <form id="direct-connect" className="mt-4 space-y-2" action="/api/connections" method="post">
                 <input type="hidden" name="jobId" value={job.id} />
-                <p className="text-xs font-medium text-slate-500">Pay the quoted fee with Paystack:</p>
+                <p className="text-xs font-medium text-slate-500">Pay the base fee:</p>
                 <div className="grid gap-2">
                   <PaymentChoice
                     method="paystack"
-                    label="Paystack"
-                    detail={`${formatMoney(quote.totalMinor)} · PIN stays on Paystack`}
+                    label="Direct Connect"
+                    detail={`${formatMoney(quote.totalMinor)} · the fee that unlocks this step`}
                   />
                   {process.env.NODE_ENV !== "production" && canPayByCard ? (
                     <PaymentChoice
@@ -274,22 +308,31 @@ export default async function JobDetail({
                     <PaymentChoice method="wallet" label="Raccoon wallet" detail={`${user.wallet.balance.toLocaleString()} ${user.wallet.currency} available`} />
                   ) : null}
                 </div>
-              </form>
+              </form> : <div id="direct-connect" />}
+              {savedRole ? (
+                <p className="mt-3 text-sm text-slate-500">This role is saved. <Link className="quiet-link" href="/seeker#seeker-saved-roles">Open saved roles</Link></p>
+              ) : (
+                <form className="mt-3" action="/api/jobs/save" method="post">
+                  <input type="hidden" name="jobId" value={job.id} />
+                  <input type="hidden" name="back" value={`/jobs/${job.slug}`} />
+                  <button className="button-ghost min-h-11 w-full rounded-full px-4 text-sm">Save this role</button>
+                </form>
+              )}
               <form className="mt-3" action="/api/businesses/save" method="post">
                 <input type="hidden" name="employerId" value={job.employerId} />
                 <input type="hidden" name="back" value={`/jobs/${job.slug}`} />
                 <button className="button-ghost min-h-11 w-full rounded-full px-4 text-sm">Save this business</button>
               </form>
               <p className="mt-2 text-xs text-slate-500">
-                Paystack collects the quoted fee. Enter any PIN on the Paystack page. The connection opens only after the signed Paystack webhook matches the amount, currency, and payment reference.
+                The base fee opens the application. The 5% is due after you finish the job and are paid.
               </p>
             </Card>
           </>
         ) : (
           <Card>
-            <p className="text-sm text-slate-400">Sign in as a job seeker to apply or connect.</p>
+            <p className="text-sm text-slate-400">Sign in with a talent account to apply or connect.</p>
             <div className="mt-3">
-              <Button href={`/login?redirectTo=${encodeURIComponent(`/jobs/${job.slug}`)}`}>Sign in as a job seeker</Button>
+              <Button href={`/login?redirectTo=${encodeURIComponent(`/jobs/${job.slug}`)}`}>Sign in</Button>
             </div>
           </Card>
         )}

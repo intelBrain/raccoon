@@ -13,7 +13,7 @@ export async function SiteFooter() {
 
   return (
     <footer className="site-footer">
-      <div className="mx-auto w-full max-w-7xl px-4 py-9 text-sm text-slate-500">
+      <div className="footer-shell mx-auto w-full max-w-7xl px-4 py-9 text-sm text-slate-500">
         <section className="border-b border-slate-200 pb-6 dark:border-white/10" aria-labelledby="footer-faq-title">
           <details className="footer-faq-disclosure">
             <summary id="footer-faq-title" className="footer-faq-summary">
@@ -34,11 +34,12 @@ export async function SiteFooter() {
         </section>
         <div className="grid gap-9 border-b border-slate-200 pb-8 dark:border-white/10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
           <div className="space-y-3">
-            <Link href="/" aria-label="Raccoon home" className="inline-flex rounded-lg bg-white p-1">
+            <a href="/" aria-label="Raccoon home" className="inline-flex rounded-lg bg-white p-1">
               <Image src="/raccoon-logo.png" alt="" width={881} height={245} className="h-auto w-36" />
-            </Link>
+            </a>
+            <p><Link className="footer-link" href="/portfolio">Verified work</Link></p>
             <p className="made-in-london">
-              Raccoon Inc. · Made in London<img src="/uk-flag.svg" width={20} height={10} alt="United Kingdom" className="uk-flag" style={{ width: 20, height: 10 }} />
+              Raccoon Technology Limited · Made in London<img src="/uk-flag.svg" width={20} height={10} alt="United Kingdom" className="uk-flag" style={{ width: 20, height: 10 }} />
             </p>
             <address className="not-italic">International House, 50 Essex Street, London, UK</address>
             <div className="space-y-1">
@@ -63,11 +64,11 @@ export async function SiteFooter() {
             </nav>
           </div>
         </div>
-        <section className="border-b border-slate-200 py-7 dark:border-white/10" aria-labelledby="footer-social-title">
+        <section className="footer-social-block border-b border-slate-200 py-7 dark:border-white/10" aria-labelledby="footer-social-title">
           <h2 id="footer-social-title" className="mb-3 text-xs font-bold uppercase tracking-[0.16em] text-slate-700 dark:text-slate-300">
             Follow Raccoon
           </h2>
-          <nav aria-label="Raccoon social media" className="flex flex-wrap gap-2">
+          <nav aria-label="Raccoon social media" className="footer-social-row flex flex-wrap gap-2">
             {SOCIAL_PLATFORMS.map((platform) => {
               const href = socialLinks[platform.id];
               return href ? (
@@ -76,11 +77,10 @@ export async function SiteFooter() {
                   href={href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="footer-chip"
+                  className="footer-chip footer-social-logo"
+                  aria-label={`${platform.label} (opens in a new tab)`}
                 >
-                  <BrandSocialIcon platform={platform.id} className="h-4 w-4" />
-                  {platform.label} <span aria-hidden="true">↗</span>
-                  <span className="sr-only"> (opens in a new tab)</span>
+                  <BrandSocialIcon platform={platform.id} className="footer-social-icon" />
                 </a>
               ) : null;
             })}
@@ -89,7 +89,10 @@ export async function SiteFooter() {
             ) : null}
           </nav>
         </section>
-        <p className="pt-5 text-xs">© 2026 Raccoon Inc. All rights reserved.</p>
+        <div className="footer-legal">
+          <p>Raccoon® is a registered trademark of Raccoon Technology Limited.</p>
+          <p>© {new Date().getFullYear()} Raccoon Technology Limited.</p>
+        </div>
       </div>
     </footer>
   );

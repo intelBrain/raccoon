@@ -15,14 +15,18 @@ export function ProjectStage({ status, action }: { status: ProjectStatus; action
         {STEPS.map(([id, label], index) => {
           const active = index === current;
           const done = current > index;
-          const className = active
-            ? "rounded-full bg-emerald-700 px-3 py-1 text-xs font-semibold text-white"
-            : done
-              ? "rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-900"
-              : "rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-500";
+          const className = status === "cancelled"
+            ? "status-badge is-neutral"
+            : active && id === "completed"
+              ? "status-badge is-good"
+              : active
+                ? "status-badge is-pending"
+                : done
+                  ? "status-badge is-good"
+                  : "status-badge is-neutral";
           return <li key={id} className={className} aria-current={active ? "step" : undefined}>{label}</li>;
         })}
-        {status === "cancelled" ? <li className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-950">Cancelled</li> : null}
+        {status === "cancelled" ? <li className="status-badge is-issue">Cancelled</li> : null}
       </ol>
       <p className="text-sm text-slate-700">{action}</p>
     </div>

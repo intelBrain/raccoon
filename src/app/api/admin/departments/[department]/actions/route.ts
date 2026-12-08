@@ -6,6 +6,8 @@ import { isDepartmentId } from "@/lib/department-types";
 import { hasSameOrigin, redirectToPath } from "@/lib/request-origin";
 import { refreshSeekerVerification } from "@/lib/verification";
 import { parseJobInput } from "@/lib/job-input";
+import { parsePayRange, parseProjectInput } from "@/lib/project-loop";
+import { notifyMatchingAlerts } from "@/lib/job-alerts";
 
 type ActionInput = Record<string, unknown>;
 
@@ -165,7 +167,7 @@ export async function POST(
         select: { id: true },
       });
       if (!employer) return actionResponse(request, department, { error: "Choose an active employer account." }, 404);
-      await prisma.$transaction(async (transaction) => {
+      const jobId = await prisma.$transaction(async (transaction) => {
         const job = await transaction.job.create({
           data: {
             employerId: employer.id,
@@ -178,11 +180,13 @@ export async function POST(
             remote: jobInput.remote,
             jobType: jobInput.jobType,
             experienceLevel: jobInput.experienceLevel,
+            openToFirstProject: jobInput.openToFirstProject,
             salaryMin: jobInput.salaryMin,
             salaryMax: jobInput.salaryMax,
             currency: jobInput.currency,
             source: jobInput.source,
             sourceUrl: jobInput.sourceUrl,
+            responseHours: jobInput.responseHours,
             status: "open",
           },
           select: { id: true },
@@ -195,6 +199,7 @@ export async function POST(
             userId: actor.id,
             metadata: JSON.stringify({
               employerId: employer.id,
+              postedBy: actor.department || "platform",
               title: jobInput.title,
               salaryMin: jobInput.salaryMin,
               salaryMax: jobInput.salaryMax,
@@ -202,6 +207,72 @@ export async function POST(
               jobType: jobInput.jobType,
               remote: jobInput.remote,
               source: jobInput.source,
+            }),
+          },
+        });
+        return job.id;
+      });
+      await notifyMatchingAlerts([jobId]);
+      return actionResponse(request, department, { created: true });
+    }
+
+    if (department === "human-resources" && action === "create-project") {
+      const actor = await requireDepartmentPermission("hr:jobs", department);
+      const employerId = text(input.employerId);
+      if (!employerId) return actionResponse(request, department, { error: "Choose a business." }, 400);
+      let projectInput;
+      let range;
+      try {
+        range = parsePayRange(input.budgetMin, input.budgetMax);
+        projectInput = parseProjectInput({ ...input, budget: input.budgetMax });
+        if (!projectInput.deadlineAt) throw new Error("Enter a deadline.");
+        if (projectInput.deadlineAt.getTime() < Date.now() - 60_000) throw new Error("Choose a deadline that is still ahead.");
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Check the project details and try again.";
+        return actionResponse(request, department, { error: message }, 400);
+      }
+      const employer = await prisma.user.findFirst({
+        where: { id: employerId, role: "employer", status: "active", deletedAt: null },
+        select: { id: true },
+      });
+      if (!employer) return actionResponse(request, department, { error: "Choose an active business." }, 404);
+      await prisma.$transaction(async (transaction) => {
+        const project = await transaction.project.create({
+          data: {
+            employerId: employer.id,
+            title: projectInput.title,
+            slug: slugify(projectInput.title),
+            deliverables: projectInput.deliverables,
+            skills: JSON.stringify(projectInput.skills),
+            timeline: projectInput.timeline,
+            responseHours: projectInput.responseHours,
+            budgetMinor: range.maxMinor,
+            budgetMinMinor: range.minMinor,
+            budgetMaxMinor: range.maxMinor,
+            currency: projectInput.currency,
+            deadlineAt: projectInput.deadlineAt,
+            status: "open",
+            teamSize: projectInput.teamSize,
+            paymentSplit: projectInput.paymentSplit,
+            experienceFit: projectInput.experienceFit,
+            showTeamNames: projectInput.showTeamNames,
+          },
+          select: { id: true },
+        });
+        await transaction.auditLog.create({
+          data: {
+            action: "hr.project.created_for_employer",
+            entity: "Project",
+            entityId: project.id,
+            userId: actor.id,
+            metadata: JSON.stringify({
+              employerId: employer.id,
+              postedBy: actor.department || "platform",
+              title: projectInput.title,
+              budgetMinMinor: range.minMinor,
+              budgetMaxMinor: range.maxMinor,
+              currency: projectInput.currency,
+              deadlineAt: projectInput.deadlineAt?.toISOString() ?? null,
             }),
           },
         });

@@ -7,6 +7,7 @@ export function awardFromProfile(
   profile: { resumePath?: string | null; skillFitJson?: string | null; projectsJson?: string | null } | null | undefined,
   paidDirectConnect: boolean,
   kycStatus?: string,
+  options?: { requireCv?: boolean },
 ) {
   const projects = parseJson<{ title?: string; summary?: string }[]>(profile?.projectsJson ?? "[]", []);
   const sample = projects.find((item) => hasSampleProject(item.title, item.summary));
@@ -17,6 +18,7 @@ export function awardFromProfile(
     skillFit: parseJson<string[]>(profile?.skillFitJson ?? "[]", []),
     paidDirectConnect,
     kycStatus,
+    requireCv: options?.requireCv,
   };
   return canAward(input);
 }
@@ -26,7 +28,7 @@ export async function paidConnectFor(seekerId: string, target: { jobId?: string;
     where: {
       seekerId,
       paidAt: { not: null },
-      status: { in: ["active", "hired"] },
+      status: { in: ["held", "active", "hired"] },
       ...(target.jobId ? { jobId: target.jobId } : {}),
       ...(target.projectId ? { projectId: target.projectId } : {}),
     },

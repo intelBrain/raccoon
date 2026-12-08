@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePermission } from "@/lib/auth";
 import { createDirectConnect } from "@/lib/connections";
+import { destinationFromRecord, isEscrowRail } from "@/lib/escrow-rails";
 import { prisma } from "@/lib/db";
 import type { PaymentMethod } from "@/lib/payments/orchestrator";
 import { hasSameOrigin, redirectToPath } from "@/lib/request-origin";
@@ -22,11 +23,22 @@ export async function POST(request: NextRequest) {
   const job = await prisma.job.findUnique({ where: { id: jobId }, select: { slug: true } });
   if (!job) return NextResponse.json({ error: "Job not found." }, { status: 404 });
   const requestedMethod = String(form.get("method") || "");
-  if (process.env.NODE_ENV === "production" && requestedMethod !== "paystack") {
-    return redirectToPath(`/jobs/${job.slug}?connectError=${encodeURIComponent("Direct Connect fees are collected by Paystack.")}`);
+  const rail = isEscrowRail(requestedMethod);
+  if (process.env.NODE_ENV === "production" && requestedMethod !== "paystack" && !rail) {
+    return redirectToPath(`/jobs/${job.slug}?connectError=${encodeURIComponent("Pay the Direct Connect fee to continue.")}`);
   }
-  if (!["card", "wallet", "paystack"].includes(requestedMethod)) {
-    return NextResponse.json({ error: "Choose Paystack to pay the Direct Connect fee." }, { status: 400 });
+  if (!rail && !["card", "wallet", "paystack"].includes(requestedMethod)) {
+    return NextResponse.json({ error: "Choose Skrill, PayPal, M-Pesa, a bank account, or Direct Connect." }, { status: 400 });
+  }
+  if (rail) {
+    try {
+      const destination = destinationFromRecord(form);
+      await createDirectConnect({ seekerId: user.id, jobId, method: destination.rail, destination });
+      return redirectToPath(`/jobs/${job.slug}?connect=sent`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Could not send the fee.";
+      return redirectToPath(`/jobs/${job.slug}?connectError=${encodeURIComponent(message.slice(0, 180))}`);
+    }
   }
   const method: PaymentMethod | "wallet" | "paystack" = requestedMethod === "wallet" ? "wallet" : requestedMethod === "paystack" ? "paystack" : "card";
   try {

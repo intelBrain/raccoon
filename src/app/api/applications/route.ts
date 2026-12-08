@@ -6,6 +6,8 @@ import { parseJson } from "@/lib/json";
 import { notify } from "@/lib/notify";
 import { getApplicationRequirements, isApplicationStage } from "@/lib/application-policy";
 import { awardDecision } from "@/lib/award";
+import { jobPayMinor } from "@/lib/direct-connect-fee-policy";
+import { openSuccessFee } from "@/lib/success-fee";
 import { hasCompletedBio } from "@/lib/profile-policy";
 import { redirectToPath } from "@/lib/request-origin";
 
@@ -29,7 +31,7 @@ export async function POST(request: NextRequest) {
         seekerId: user.id,
         jobId: job.id,
         paidAt: { not: null },
-        status: { in: ["active", "hired"] },
+        status: { in: ["held", "active", "hired"] },
       },
       select: { id: true },
     });
@@ -108,6 +110,20 @@ export async function PATCH(request: NextRequest) {
     where: { id: input.id },
     data: { stage: input.stage },
   });
+  if (input.stage === "hired" && application.stage !== "hired") {
+    const paidMinor = jobPayMinor(application.job.salaryMin, application.job.salaryMax);
+    if (paidMinor) {
+      await openSuccessFee({
+        seekerId: application.seekerId,
+        employerId: application.job.employerId,
+        targetKind: "job",
+        targetId: application.jobId,
+        label: application.job.title,
+        paidMinor,
+        currency: application.job.currency,
+      });
+    }
+  }
   await notify(application.seekerId, "Application updated", `Your application is now ${input.stage}.`, "email");
   await audit("application.stage", "Application", updated.id, user.id, { stage: input.stage });
   return NextResponse.json({ application: updated });

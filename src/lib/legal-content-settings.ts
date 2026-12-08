@@ -41,7 +41,7 @@ export const DEFAULT_SITE_FAQS: SiteFaq[] = [
   },
   {
     question: "What does Direct Connect pay for?",
-    answer: "It unlocks a job-specific introduction after identity review. Pay the fee shown before checkout with Paystack (card) from pricing or Direct Connect. Fees are not collected by M-Pesa and are not sent to a phone number. Payment does not guarantee an interview or an offer.",
+    answer: "Direct Connect is the fee that unlocks a job-specific introduction. Pay the fee shown on the pricing page. Fees are not collected by M-Pesa and are not sent to a phone number. Payment does not guarantee an interview or an offer.",
   },
   {
     question: "Can employers post jobs?",

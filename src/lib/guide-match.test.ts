@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { answerQuestion, PAYSTACK_PAYMENT_ANSWER } from "./help-answers.ts";
+import { answerQuestion, DIRECT_CONNECT_PAYMENT_ANSWER } from "./help-answers.ts";
 import {
   GUIDE_ANSWER_MAX,
   GUIDE_PAIR_LIMIT,
@@ -32,19 +32,21 @@ test("a payment guide answer cannot carry the retired phone number", () => {
   const rejected = inspectGuidePairs([{ question: "How do I pay?", answer: `Send ${retiredPhoneSpaced} now.` }]);
   assert.equal("error" in rejected, true);
   if ("error" in rejected) assert.doesNotMatch(rejected.error, /0745/);
-  const allowed = inspectGuidePairs([{ question: "How do I pay with a card?", answer: "Use Paystack from the pricing page." }]);
+  const allowed = inspectGuidePairs([{ question: "How do I pay with a card?", answer: "Pay the Direct Connect fee from the pricing page." }]);
   assert.ok("pairs" in allowed);
+  assert.equal("error" in inspectGuidePairs([{ question: "How do I pay?", answer: "Use Paystack from the pricing page." }]), true);
 });
 
 test("stored guide pairs are checked before the built-in answers", () => {
   const pairs = [
     { question: "Where is the London office?", answer: "International House, 50 Essex Street." },
-    { question: "How do I pay?", answer: "Use Paystack on the pricing page. The connection opens after that payment is confirmed." },
+    { question: "How do I pay?", answer: "Pay the Direct Connect fee. The connection opens after that payment is confirmed." },
   ];
   assert.equal(matchGuidePair("where is the london office?", pairs)?.answer, pairs[0].answer);
   assert.equal(matchGuidePair("please, where is the London office today?", pairs)?.answer, pairs[0].answer);
   assert.equal(answerQuestion("Where is the London office?", pairs).text, pairs[0].answer);
   assert.equal(answerQuestion("How do I pay?", pairs).text, pairs[1].answer);
-  assert.equal(answerQuestion("How do I pay?", [{ question: "How do I pay?", answer: `Send ${retiredPhone}` }]).text, PAYSTACK_PAYMENT_ANSWER);
+  assert.equal(answerQuestion("How do I pay?", [{ question: "How do I pay?", answer: `Send ${retiredPhone}` }]).text, DIRECT_CONNECT_PAYMENT_ANSWER);
+  assert.equal(answerQuestion("How do I pay?", [{ question: "How do I pay?", answer: "Use Paystack." }]).text, DIRECT_CONNECT_PAYMENT_ANSWER);
   assert.equal(readGuidePairs(JSON.stringify([{ question: "How do I pay?", answer: `Send ${retiredPhone}` }, pairs[0]])).length, 1);
 });

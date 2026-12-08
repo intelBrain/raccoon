@@ -57,7 +57,7 @@ export function ShareLinkButton() {
       >
         <span>Copy link</span>
       </button>
-      <span role="status" aria-live="polite" className="block px-3 text-xs text-neutral-300">{status}</span>
+      <span role="status" aria-live="polite" className="nav-menu-status">{status}</span>
     </div>
   );
 }

@@ -24,9 +24,11 @@ export async function Nav() {
           : "/";
   const firstName = user?.name.trim().split(/\s+/)[0] || "Account";
   const showVerified = isAccountVerified(user);
+  const businessHref = user?.role === "employer" ? "/employer" : "/register?role=employer";
+  const talentHref = user?.role === "seeker" ? "/seeker" : "/register?role=seeker";
   return (
     <header className="site-header sticky top-0 z-20 backdrop-blur">
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-2.5 sm:gap-3 sm:py-3">
         <Logo />
         <nav className="site-nav hidden items-center gap-5 text-sm md:flex">
           <Link className="site-nav-link" href="/jobs">Jobs</Link>
@@ -37,7 +39,7 @@ export async function Nav() {
         </nav>
         <div className="flex items-center gap-2">
           {user ? (
-            <span className="inline-flex max-w-36 items-center gap-1 truncate text-sm font-medium text-slate-600 dark:text-slate-300">
+            <span className="hidden max-w-36 items-center gap-1 truncate text-sm font-medium text-slate-600 sm:inline-flex dark:text-slate-300">
               <span className="truncate">{firstName}</span>
               {user.role === "admin" ? (
                 <AdminGoldBadge size="sm" />
@@ -45,71 +47,45 @@ export async function Nav() {
                 <VerifiedBadge
                   size="sm"
                   variant={user.role === "employer" ? "employer" : "seeker"}
-                  label={user.role === "employer" ? "Verified employer" : "Verified job seeker"}
+                  label={user.role === "employer" ? "Verified business" : "Verified talent"}
                 />
               ) : null}
             </span>
           ) : null}
           <details className="relative" data-navigation-menu>
             <summary
-              className="nav-menu-trigger flex h-11 w-11 cursor-pointer list-none items-center justify-center rounded-full transition focus-visible:outline-2 focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden"
-              aria-label="Toggle navigation menu"
+              className="nav-menu-trigger flex cursor-pointer list-none items-center justify-center [&::-webkit-details-marker]:hidden"
+              aria-label="Open menu"
               title="Menu"
             >
-              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className="h-5 w-5">
-                <path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className="h-4 w-4">
+                <path d="M5 8h14M5 12h14M5 16h14" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
               </svg>
             </summary>
-            <div className="nav-menu-panel absolute right-0 top-full z-30 mt-3 grid w-[min(21rem,calc(100vw-2rem))] origin-top-right gap-3 rounded-2xl p-3 shadow-xl animate-[nav-menu-drop_180ms_ease-out]">
-              <div className="nav-menu-header">
-                <span className="nav-menu-eyebrow">RACCOON MENU</span>
-                <span className="nav-menu-title">{user ? `${firstName}'s workspace` : "Make your next move"}</span>
-              </div>
-              <nav className="nav-menu-section" aria-label="Main menu">
-                <p className="nav-menu-label">Explore</p>
-                <Link className="nav-menu-item" href="/jobs">
-                  <span>Browse jobs</span><span aria-hidden="true">↗</span>
-                </Link>
-                <Link className="nav-menu-item" href="/projects">
-                  <span>Browse projects</span><span aria-hidden="true">↗</span>
-                </Link>
-                <Link className="nav-menu-item" href="/pricing">
-                  <span>Pricing</span><span aria-hidden="true">↗</span>
-                </Link>
-                {user ? (
-                  <Link className="nav-menu-item" href={home}>
-                    <span>Dashboard</span><span aria-hidden="true">↗</span>
-                  </Link>
-                ) : null}
-                {user?.role === "admin" ? (
-                  <Link className="nav-menu-item" href="/admin/departments">
-                    <span>Departments</span><span aria-hidden="true">↗</span>
-                  </Link>
-                ) : null}
-                {isPlatformAdmin(user) ? (
-                  <Link className="nav-menu-item" href="/admin/password">
-                    <span>Account security</span><span aria-hidden="true">↗</span>
-                  </Link>
-                ) : null}
+            <div className="nav-menu-panel z-30 grid origin-top-right animate-[nav-menu-drop_160ms_ease-out]">
+              <nav className="nav-menu-section" aria-label="Shortcuts">
+                <Link className="nav-menu-item" href={businessHref}>Business</Link>
+                <Link className="nav-menu-item" href={talentHref}>Talent</Link>
+                <Link className="nav-menu-item" href="/jobs">Jobs</Link>
+                <Link className="nav-menu-item" href="/projects">Projects</Link>
+                <Link className="nav-menu-item" href="/pricing">Pricing</Link>
+                {user ? <Link className="nav-menu-item" href={home}>Dashboard</Link> : <Link className="nav-menu-item" href="/login">Sign in</Link>}
+                {user?.role === "admin" ? <Link className="nav-menu-item" href="/admin/departments">Departments</Link> : null}
+                {isPlatformAdmin(user) ? <Link className="nav-menu-item" href="/admin/password">Account security</Link> : null}
               </nav>
-              <div className="nav-menu-divider" />
-              <section className="nav-menu-section" aria-label="Appearance settings">
-                <p className="nav-menu-label">Appearance</p>
+              <div className="nav-menu-foot">
+                <span>Theme</span>
                 <ThemeToggle />
-              </section>
-              <div className="nav-menu-divider" />
+              </div>
               {user ? (
-                <div className="nav-menu-section">
-                  <form action="/api/auth/logout" method="post">
-                    <button className="nav-menu-item nav-menu-signout" type="submit">Sign out</button>
-                  </form>
-                </div>
+                <form action="/api/auth/logout" method="post">
+                  <button className="nav-menu-item" type="submit">Sign out</button>
+                </form>
               ) : (
-                <div className="nav-menu-section">
-                  <Link className="nav-menu-item" href="/login">Sign in</Link>
-                  <Link className="nav-menu-item nav-menu-primary create-account-cta" href="/register">Create account <span aria-hidden="true">→</span></Link>
+                <>
+                  <Link className="nav-menu-item nav-menu-primary create-account-cta" href="/register">Create account</Link>
                   <ShareLinkButton />
-                </div>
+                </>
               )}
             </div>
           </details>

@@ -54,14 +54,14 @@ export function GuideEditor({ initial }: { initial: GuidePair[] }) {
   }
 
   return (
-    <form className="grid gap-4" onSubmit={(event) => void save(event)}>
+    <form className="guide-editor" onSubmit={(event) => void save(event)}>
       {pairs.length === 0 ? (
         <p className="text-sm text-slate-500">No custom questions yet. Aria uses the built-in answers until you add one.</p>
       ) : (
         <ol className="grid gap-3">
           {pairs.map((pair, index) => (
-            <li key={index} className="admin-pair grid gap-2 p-3">
-              <div className="flex items-center justify-between gap-3">
+            <li key={index} className="guide-pair">
+              <div className="guide-pair-head">
                 <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Question {index + 1}</span>
                 <button
                   type="button"
@@ -96,7 +96,7 @@ export function GuideEditor({ initial }: { initial: GuidePair[] }) {
           ))}
         </ol>
       )}
-      <div className="flex flex-wrap gap-3">
+      <div className="guide-actions">
         <button
           type="button"
           className="admin-action-button disabled:opacity-50"

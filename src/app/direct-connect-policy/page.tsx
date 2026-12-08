@@ -11,8 +11,8 @@ const sections: LegalSection[] = [
     title: "What Direct Connect provides",
     content: (
       <p>
-        Direct Connect is a paid platform feature that may unlock the introduction or employer-contact
-        access described on the relevant job or project page after Paystack confirms the fee. An identity
+        Direct Connect is the fee that may unlock the introduction or business-contact
+        access described on the relevant job or project page after the payment is confirmed. An identity
         document is not required.
         It is not a job placement, interview, endorsement,
         response, or guarantee of employment. Employers remain responsible for their own hiring decisions.
@@ -23,7 +23,7 @@ const sections: LegalSection[] = [
     title: "Eligibility and application steps",
     content: (
       <p>
-        Before applying to roles that require Direct Connect, you may need to complete your seeker bio,
+        Before applying to roles that require Direct Connect, you may need to complete your talent bio,
         upload a supported CV, and activate a paid connection for that specific open role. Requirements
         appear in the application flow. An active connection does not guarantee an application outcome.
       </p>
@@ -46,7 +46,7 @@ const sections: LegalSection[] = [
         Where offered, an eligible Raccoon wallet balance may be debited and recorded in the wallet ledger.
         A wallet balance is an internal service ledger value, not a bank account, deposit, or investment,
         and is not represented as cash. Where configured, one-time card payments use Stripe Checkout and are
-        verified through signed Stripe webhooks. Direct Connect fees are collected by Paystack and open only after the signed Paystack webhook matches the amount, currency, and payment reference. Binance Pay and M-Pesa STK push
+        verified through signed Stripe webhooks. Direct Connect is the fee that opens the next step only after the payment matches the amount, currency, and payment reference. Binance Pay and M-Pesa STK push
         are not available. Any sandbox checkout is a non-production simulation, not a real payment.
       </p>
     ),

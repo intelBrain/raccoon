@@ -19,6 +19,8 @@ import {
 } from "@/lib/admin-actions";
 import type { DisputeResolutionKind, NotificationTemplateKey } from "@/lib/admin-control";
 import type { Permission } from "@/lib/rbac";
+import { confirmDirectConnectFee } from "@/lib/direct-connect-escrow";
+import { confirmEscrowRailPayment } from "@/lib/projects";
 import { hasSameOrigin, redirectToPath } from "@/lib/request-origin";
 
 export const runtime = "nodejs";
@@ -27,7 +29,7 @@ export const dynamic = "force-dynamic";
 function permissionFor(action: string, resolution: string): Permission {
   if (action === "user-delete") return "users:delete";
   if (action === "refund") return "payments:refund";
-  if (action === "escrow-release" || action === "mark-resolved") return "platform:payments";
+  if (action === "escrow-release" || action === "mark-resolved" || action === "connect-confirm" || action === "escrow-receive") return "platform:payments";
   if (action === "dispute-resolve" && resolution === "refund") return "payments:refund";
   if (action === "dispute-resolve") return "platform:payments";
   if (action === "settings-commission") return "platform:fees";
@@ -66,6 +68,10 @@ export async function POST(request: NextRequest) {
       message = await forceCloseStoredProject(admin.id, String(form.get("projectId") || ""));
     } else if (action === "escrow-release") {
       message = await releaseEscrowByAdmin(admin.id, String(form.get("escrowId") || ""));
+    } else if (action === "connect-confirm") {
+      message = await confirmDirectConnectFee(admin.id, String(form.get("connectionId") || ""));
+    } else if (action === "escrow-receive") {
+      message = await confirmEscrowRailPayment(admin.id, String(form.get("escrowId") || ""));
     } else if (action === "refund") {
       message = await refundMoneyRecord(admin.id, String(form.get("kind") || ""), String(form.get("recordId") || ""));
     } else if (action === "mark-resolved") {

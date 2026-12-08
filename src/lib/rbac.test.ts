@@ -22,6 +22,9 @@ test("department permissions are limited to the assigned department", () => {
   assert.equal(can("admin", "finance:read", { department: "finance" }), true);
   assert.equal(can("admin", "finance:accounts", { department: "accounting" }), true);
   assert.equal(can("admin", "legal:records", { department: "legal" }), true);
+  assert.equal(can("admin", "legal:enforce", { department: "legal" }), true);
+  assert.equal(can("admin", "legal:enforce", { department: "finance" }), false);
+  assert.equal(can("admin", "legal:enforce"), true);
   assert.equal(can("admin", "it:accounts", { department: "it" }), true);
   assert.equal(can("admin", "hr:people", { department: "it" }), false);
   assert.equal(can("admin", "legal:records", { department: "finance" }), false);
@@ -60,6 +63,33 @@ test("only platform and human resources admins can edit the raccoon guide", () =
   assert.equal(can("admin", "guide:edit", { department: "accounting" }), false);
   assert.equal(can("seeker", "guide:edit"), false);
   assert.equal(can("employer", "guide:edit"), false);
+});
+
+test("platform and human resources admins can change homepage photos", () => {
+  assert.equal(can("admin", "site:hero"), true);
+  assert.equal(can("admin", "site:hero", { department: "" }), true);
+  assert.equal(can("admin", "site:hero", { department: "human-resources" }), true);
+  assert.equal(can("admin", "site:hero", { department: "it" }), false);
+  assert.equal(can("admin", "site:hero", { department: "finance" }), false);
+  assert.equal(can("admin", "site:hero", { department: "legal" }), false);
+  assert.equal(can("admin", "site:hero", { department: "accounting" }), false);
+  assert.equal(can("admin", "payments:refund", { department: "human-resources" }), false);
+  assert.equal(can("admin", "fees:direct-connect"), true);
+  assert.equal(can("admin", "fees:direct-connect", { department: "human-resources" }), true);
+  assert.equal(can("admin", "site:feedback"), true);
+  assert.equal(can("admin", "site:feedback", { department: "human-resources" }), true);
+  assert.equal(can("admin", "pathways:manage"), true);
+  assert.equal(can("admin", "pathways:manage", { department: "human-resources" }), true);
+  assert.equal(can("admin", "pathways:manage", { department: "finance" }), false);
+  assert.equal(can("admin", "site:feedback", { department: "finance" }), false);
+  assert.equal(can("admin", "fees:direct-connect", { department: "finance" }), true);
+  assert.equal(can("admin", "fees:direct-connect", { department: "accounting" }), true);
+  assert.equal(can("admin", "fees:direct-connect", { department: "it" }), false);
+  assert.equal(can("admin", "fees:direct-connect", { department: "legal" }), false);
+  assert.equal(can("seeker", "fees:direct-connect"), false);
+  assert.equal(can("admin", "users:delete", { department: "human-resources" }), false);
+  assert.equal(can("seeker", "site:hero"), false);
+  assert.equal(can("employer", "site:hero"), false);
 });
 
 test("platform, HR, and IT admins can manage social handles", () => {

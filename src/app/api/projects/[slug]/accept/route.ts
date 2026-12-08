@@ -13,7 +13,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const user = await requireUser();
     const form = await request.formData();
     const seekerId = String(form.get("seekerId") || "");
-    const result = await acceptProjectApplicant(user, slug, seekerId);
+    const result = await acceptProjectApplicant(user, slug, seekerId, String(form.get("payDeposit") || "") === "1");
     if (result.payment.authorizationUrl) {
       return NextResponse.redirect(paystackCheckoutDestination(result.payment.authorizationUrl), 303);
     }

@@ -1,8 +1,14 @@
+import { ExampleSkillGraph } from "@/components/example-cards";
 import { skillGraphLine } from "@/lib/project-loop";
 
-export function SkillGraph({ skills }: { skills: { skill: string; count: number }[] }) {
+export function SkillGraph({ skills, preview = false }: { skills: { skill: string; count: number }[]; preview?: boolean }) {
   if (!skills.length) {
-    return <p className="text-sm text-[var(--muted)]">No verified skills yet. Strength is counted only from completed projects whose payment was released.</p>;
+    return (
+      <div className="grid gap-3">
+        <p className="text-sm text-[var(--muted)]">No verified skills yet. Strength is counted only from completed projects whose payment was released.</p>
+        {preview ? <ExampleSkillGraph /> : null}
+      </div>
+    );
   }
   const max = Math.max(...skills.map((item) => item.count), 1);
   return (

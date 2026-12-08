@@ -1,52 +1,127 @@
 import { prisma } from "./db";
-import { demandFromViews, quoteConnection } from "./pricing";
+import { applicationBaseQuote } from "./direct-connect-fee-policy";
 import { startCheckout, type PaymentMethod } from "./payments/orchestrator";
+import { sendUserEmail } from "./email";
 import { notifyPaymentEvent } from "./notify";
+import { directConnectReceipt } from "./receipt";
 import { audit, track } from "./auth";
 import { randomToken } from "./crypto";
 import { refreshSeekerVerification } from "./verification";
 import { isWalletBalanceReconciled } from "./wallet-policy";
 import { parseJson } from "./json";
-import { getBlackNovemberPromo } from "@/lib/promo";
 import { getDirectConnectBaseFee } from "@/lib/direct-connect-fee";
+import { completeSuccessFeePayment, failSuccessFeePayment } from "@/lib/success-fee";
+import { saveEscrowDestination } from "./escrow-accounts";
+import { destinationLabel, isEscrowRail, type EscrowDestination } from "./escrow-rails";
 import { mpesaCharge, mpesaSendMoneyNumber, normalizeMpesaReceipt } from "@/lib/payments/mpesa";
 import { initializePaystack, paystackAmount } from "@/lib/payments/paystack";
 import type { MpesaWebhookEvent } from "@/lib/payments/mpesa-webhook";
 
+async function sendConnectionReceipt(connectionId: string) {
+  try {
+    const connection = await prisma.connection.findUnique({
+      where: { id: connectionId },
+      include: {
+        seeker: { select: { email: true, name: true } },
+        job: { select: { title: true } },
+        project: { select: { title: true } },
+        payment: { select: { id: true, amountMinor: true, currency: true, createdAt: true } },
+      },
+    });
+    if (!connection?.payment) return;
+    const receipt = directConnectReceipt({
+      paymentId: connection.payment.id,
+      payerName: connection.seeker.name,
+      title: connection.job?.title ?? connection.project?.title ?? "Direct Connect",
+      amountMinor: connection.payment.amountMinor,
+      currency: connection.payment.currency,
+      paidAt: connection.paidAt ?? connection.payment.createdAt,
+    });
+    await sendUserEmail({
+      to: connection.seeker.email,
+      subject: receipt.subject,
+      text: receipt.text,
+      html: receipt.html,
+    });
+  } catch (error) {
+    console.error("Direct Connect receipt was not emailed", error instanceof Error ? error.message : "unknown");
+  }
+}
+
+export async function openRailFeeConnection(input: {
+  seekerId: string;
+  employerId: string;
+  jobId?: string;
+  projectId?: string;
+  feeMinor: number;
+  currency: string;
+  pricingJson: string;
+  destination: EscrowDestination;
+  title: string;
+}) {
+  await saveEscrowDestination(input.seekerId, "send", input.destination);
+  const connection = await prisma.connection.create({
+    data: {
+      seekerId: input.seekerId,
+      employerId: input.employerId,
+      jobId: input.jobId,
+      projectId: input.projectId,
+      status: "awaiting_confirmation",
+      paidAt: new Date(),
+      feeMinor: input.feeMinor,
+      currency: input.currency,
+      pricingJson: input.pricingJson,
+    },
+  });
+  try {
+    await prisma.payment.create({
+      data: {
+        userId: input.seekerId,
+        connectionId: connection.id,
+        provider: input.destination.rail,
+        method: input.destination.rail,
+        status: "pending",
+        amountMinor: input.feeMinor,
+        currency: input.currency,
+        idempotencyKey: randomToken(16),
+        metadataJson: JSON.stringify({ rail: input.destination, purpose: "direct_connect" }),
+      },
+    });
+  } catch (error) {
+    await prisma.connection.delete({ where: { id: connection.id } }).catch(() => undefined);
+    throw error;
+  }
+  await notifyPaymentEvent(input.seekerId, "Fee received", `Your Direct Connect fee for ${input.title} was sent from ${destinationLabel(input.destination)}. A platform admin will confirm it.`);
+  await sendConnectionReceipt(connection.id);
+  await audit("connection.fee.rail", "Connection", connection.id, input.seekerId, { rail: input.destination.rail });
+  return connection.id;
+}
+
 export async function createDirectConnect(input: {
   seekerId: string;
   jobId: string;
-  method: PaymentMethod | "wallet" | "mpesa" | "paystack";
+  method: PaymentMethod | "wallet" | "mpesa" | "paystack" | EscrowDestination["rail"];
+  destination?: EscrowDestination;
   tier?: "free" | "plus" | "pro";
 }) {
-  const [job, seeker, promo, baseFeeMinor] = await Promise.all([
+  const [job, seeker, baseFeeMinor] = await Promise.all([
     prisma.job.findUnique({ where: { id: input.jobId } }),
     prisma.user.findUnique({
       where: { id: input.seekerId },
-      include: { wallet: true, subscriptions: true },
+      include: { wallet: true },
     }),
-    getBlackNovemberPromo(),
     getDirectConnectBaseFee(),
   ]);
   if (!job || job.deletedAt || job.status !== "open") {
     throw new Error("This job is no longer accepting Direct Connect requests.");
   }
   if (!seeker || seeker.deletedAt || seeker.status !== "active" || seeker.role !== "seeker") {
-    throw new Error("An active job seeker account is required to connect.");
+    throw new Error("An active talent account is required to connect.");
   }
-  const quote = quoteConnection({
-    seniority: job.experienceLevel,
-    location: job.location.includes("KE") ? "KE" : job.remote === "remote" ? "remote" : "US",
-    demand: demandFromViews(job.views),
-    userTier: seeker.subscriptions.some((s) => s.status === "active" && s.plan === "pro")
-      ? "pro"
-      : (input.tier ?? "free"),
-    currency: seeker.currency,
-    promo,
-    baseFeeMinor,
-  });
+  const quote = applicationBaseQuote(baseFeeMinor, job.currency);
+  if (!quote) throw new Error("This Direct Connect fee cannot be collected.");
   const existingConnection = await prisma.connection.findFirst({
-    where: { seekerId: seeker.id, jobId: job.id, status: { in: ["pending_payment", "active", "hired"] } },
+    where: { seekerId: seeker.id, jobId: job.id, status: { in: ["pending_payment", "awaiting_confirmation", "awaiting_release", "held", "active", "hired"] } },
     include: { payment: true },
     orderBy: { createdAt: "desc" },
   });
@@ -106,9 +181,26 @@ export async function createDirectConnect(input: {
       throw new Error("A payment for this job is already pending. Please wait for it to complete.");
     }
   }
+  if (isEscrowRail(input.method)) {
+    if (!input.destination || input.destination.rail !== input.method) {
+      throw new Error("Choose Skrill, PayPal, M-Pesa, or a bank account.");
+    }
+    const connectionId = await openRailFeeConnection({
+      seekerId: seeker.id,
+      employerId: job.employerId,
+      jobId: job.id,
+      feeMinor: quote.totalMinor,
+      currency: quote.currency,
+      pricingJson: JSON.stringify(quote),
+      destination: input.destination,
+      title: job.title,
+    });
+    return { connectionId, status: "requires_action" as const, quote };
+  }
+
   if (input.method === "paystack") {
     const charge = paystackAmount(quote.totalMinor, quote.currency);
-    if (!charge) throw new Error("This Direct Connect fee cannot be collected by Paystack.");
+    if (!charge) throw new Error("This Direct Connect fee cannot be collected.");
     const secret = process.env.PAYSTACK_SECRET_KEY ?? "";
     const connection = await prisma.connection.create({
       data: {
@@ -158,7 +250,7 @@ export async function createDirectConnect(input: {
       };
     } catch (error) {
       await prisma.connection.delete({ where: { id: connection.id } }).catch(() => undefined);
-      throw error instanceof Error ? error : new Error("Paystack could not start the payment.");
+      throw error instanceof Error ? error : new Error("Direct Connect could not start the payment.");
     }
   }
 
@@ -261,7 +353,7 @@ export async function createDirectConnect(input: {
         });
         await transaction.connection.update({
           where: { id: connection.id },
-          data: { status: "active", paidAt: new Date() },
+          data: { status: "awaiting_confirmation", paidAt: new Date() },
         });
         await transaction.payment.create({
           data: {
@@ -281,8 +373,8 @@ export async function createDirectConnect(input: {
       await prisma.connection.delete({ where: { id: connection.id } });
       throw error;
     }
-    await notifyPaymentEvent(job.employerId, "New Direct Connect", `${seeker.name} unlocked a connection on ${job.title}.`);
-    await notifyPaymentEvent(seeker.id, "Connection unlocked", `You can now message the employer for ${job.title}.`);
+    await notifyPaymentEvent(seeker.id, "Fee received", `Your Direct Connect fee for ${job.title} was received. A platform admin will confirm it.`);
+    await sendConnectionReceipt(connection.id);
     await refreshSeekerVerification(seeker.id);
     await audit("connection.paid", "Connection", connection.id, seeker.id, { via: "wallet" });
     await track("connect", seeker.id, { jobId: job.id, via: "wallet" });
@@ -362,7 +454,7 @@ export async function fulfillPayment(providerRef: string) {
     if (payment.connectionId) {
       await transaction.connection.update({
         where: { id: payment.connectionId },
-        data: { status: "active", paidAt: new Date() },
+        data: { status: "awaiting_confirmation", paidAt: new Date() },
       });
     }
     return true;
@@ -370,8 +462,9 @@ export async function fulfillPayment(providerRef: string) {
   if (!claimed) return prisma.payment.findUniqueOrThrow({ where: { id: payment.id } });
   if (payment.connectionId) {
     const connection = await prisma.connection.findUniqueOrThrow({ where: { id: payment.connectionId } });
-    await notifyPaymentEvent(connection.seekerId, "Payment confirmed", "Your Direct Connect is now active.");
-    await notifyPaymentEvent(connection.employerId, "Paid introduction", "A seeker completed Direct Connect.");
+    await notifyPaymentEvent(connection.seekerId, "Fee received", "Your Direct Connect fee was received. A platform admin will confirm it.");
+    await sendConnectionReceipt(connection.id);
+    await notifyPaymentEvent(connection.employerId, "Fee received", "A talent paid a Direct Connect fee. The platform still has to confirm it.");
     await refreshSeekerVerification(connection.seekerId);
     await track("connect", payment.userId, { via: payment.provider });
   }
@@ -413,7 +506,7 @@ export async function fulfillStripeCheckoutPayment(input: {
     if (updated.count !== 1) return false;
     const connectionUpdated = await transaction.connection.updateMany({
       where: { id: connectionId, status: "pending_payment" },
-      data: { status: "active", paidAt: new Date() },
+      data: { status: "awaiting_confirmation", paidAt: new Date() },
     });
     if (connectionUpdated.count !== 1) {
       throw new Error("The Direct Connect is not pending payment.");
@@ -429,8 +522,9 @@ export async function fulfillStripeCheckoutPayment(input: {
   }
 
   const connection = await prisma.connection.findUniqueOrThrow({ where: { id: connectionId } });
-  await notifyPaymentEvent(connection.seekerId, "Payment confirmed", "Your Direct Connect is now active.");
-  await notifyPaymentEvent(connection.employerId, "Paid introduction", "A seeker completed Direct Connect.");
+  await notifyPaymentEvent(connection.seekerId, "Fee received", "Your Direct Connect fee was received. A platform admin will confirm it.");
+  await sendConnectionReceipt(connection.id);
+  await notifyPaymentEvent(connection.employerId, "Fee received", "A talent paid a Direct Connect fee. The platform still has to confirm it.");
   await refreshSeekerVerification(connection.seekerId);
   await track("connect", payment.userId, { via: payment.provider });
   return prisma.payment.findUniqueOrThrow({ where: { id: payment.id } });
@@ -475,7 +569,7 @@ export async function confirmMpesaReceipt(paymentId: string, adminId: string) {
     if (updated.count !== 1) return false;
     const connectionUpdated = await transaction.connection.updateMany({
       where: { id: connectionId, status: "pending_payment", currency: payment.currency, feeMinor: payment.amountMinor },
-      data: { status: "active", paidAt: new Date() },
+      data: { status: "awaiting_confirmation", paidAt: new Date() },
     });
     if (connectionUpdated.count !== 1) throw new Error("The Direct Connect is not pending payment.");
     await transaction.auditLog.create({
@@ -491,8 +585,9 @@ export async function confirmMpesaReceipt(paymentId: string, adminId: string) {
   });
   if (!claimed) throw new Error("The M-Pesa payment could not be confirmed.");
   const connection = await prisma.connection.findUniqueOrThrow({ where: { id: connectionId } });
-  await notifyPaymentEvent(connection.seekerId, "M-Pesa payment confirmed", "Your Direct Connect is now active.");
-  await notifyPaymentEvent(connection.employerId, "Paid introduction", "A seeker completed Direct Connect.");
+  await notifyPaymentEvent(connection.seekerId, "Fee received", "Your Direct Connect fee was received. A platform admin will confirm it.");
+  await sendConnectionReceipt(connection.id);
+  await notifyPaymentEvent(connection.employerId, "Fee received", "A talent paid a Direct Connect fee. The platform still has to confirm it.");
   await refreshSeekerVerification(connection.seekerId);
   await track("connect", payment.userId, { via: "mpesa" });
 }
@@ -558,7 +653,7 @@ export async function advanceMpesaWebhook(event: MpesaWebhookEvent) {
     if (updated.count !== 1) return false;
     const connectionUpdated = await transaction.connection.updateMany({
       where: { id: connectionId, status: "pending_payment", currency: payment.currency, feeMinor: payment.amountMinor },
-      data: { status: "active", paidAt: new Date() },
+      data: { status: "awaiting_confirmation", paidAt: new Date() },
     });
     if (connectionUpdated.count !== 1) throw new Error("The Direct Connect is not pending payment.");
     await transaction.auditLog.create({
@@ -577,8 +672,9 @@ export async function advanceMpesaWebhook(event: MpesaWebhookEvent) {
     throw new Error("The M-Pesa payment could not be verified.");
   }
   const connection = await prisma.connection.findUniqueOrThrow({ where: { id: connectionId } });
-  await notifyPaymentEvent(connection.seekerId, "M-Pesa payment verified", "Your Direct Connect is now active.");
-  await notifyPaymentEvent(connection.employerId, "Paid introduction", "A seeker completed Direct Connect.");
+  await notifyPaymentEvent(connection.seekerId, "Fee received", "Your Direct Connect fee was received. A platform admin will confirm it.");
+  await sendConnectionReceipt(connection.id);
+  await notifyPaymentEvent(connection.employerId, "Fee received", "A talent paid a Direct Connect fee. The platform still has to confirm it.");
   await refreshSeekerVerification(connection.seekerId);
   await track("connect", payment.userId, { via: "mpesa" });
   return "verified" as const;
@@ -603,12 +699,22 @@ export async function fulfillPaystackPayment(input: { reference: string; amountM
   const payment = await prisma.payment.findFirst({
     where: { provider: "paystack", OR: [{ providerRef: input.reference }, { connectionId: input.reference }] },
   });
-  if (!payment) throw new Error("No matching Paystack payment.");
+  if (!payment) throw new Error("No matching Direct Connect payment.");
   if (payment.amountMinor !== input.amountMinor || payment.currency.toUpperCase() !== input.currency.toUpperCase()) {
-    throw new Error("The Paystack amount or currency does not match the payment.");
+    throw new Error("The Direct Connect amount or currency does not match the payment.");
+  }
+  if (payment.successFeeId) {
+    if (payment.status === "succeeded") return "verified" as const;
+    if (payment.status !== "pending") throw new Error("The platform fee is not pending.");
+    return completeSuccessFeePayment({
+      paymentId: payment.id,
+      successFeeId: payment.successFeeId,
+      reference: input.reference,
+      metadataJson: payment.metadataJson,
+    });
   }
   if (payment.status === "succeeded") return "verified" as const;
-  if (payment.status !== "pending" || !payment.connectionId) throw new Error("The Paystack payment is not pending.");
+  if (payment.status !== "pending" || !payment.connectionId) throw new Error("The Direct Connect payment is not pending.");
   const connectionId = payment.connectionId;
   const metadata = parseJson<Record<string, unknown>>(payment.metadataJson, {});
   const claimed = await prisma.$transaction(async (transaction) => {
@@ -623,7 +729,7 @@ export async function fulfillPaystackPayment(input: { reference: string; amountM
     if (updated.count !== 1) return false;
     const connectionUpdated = await transaction.connection.updateMany({
       where: { id: connectionId, status: "pending_payment", currency: payment.currency, feeMinor: payment.amountMinor },
-      data: { status: "active", paidAt: new Date() },
+      data: { status: "awaiting_confirmation", paidAt: new Date() },
     });
     if (connectionUpdated.count !== 1) throw new Error("The Direct Connect is not pending payment.");
     await transaction.auditLog.create({
@@ -639,11 +745,12 @@ export async function fulfillPaystackPayment(input: { reference: string; amountM
   if (!claimed) {
     const current = await prisma.payment.findUniqueOrThrow({ where: { id: payment.id } });
     if (current.status === "succeeded") return "verified" as const;
-    throw new Error("The Paystack payment could not be verified.");
+    throw new Error("The Direct Connect payment could not be verified.");
   }
   const connection = await prisma.connection.findUniqueOrThrow({ where: { id: connectionId } });
-  await notifyPaymentEvent(connection.seekerId, "Paystack payment verified", "Your Direct Connect is now active.");
-  await notifyPaymentEvent(connection.employerId, "Paid introduction", "A seeker completed Direct Connect.");
+  await notifyPaymentEvent(connection.seekerId, "Fee received", "Your Direct Connect fee was received. A platform admin will confirm it.");
+  await sendConnectionReceipt(connection.id);
+  await notifyPaymentEvent(connection.employerId, "Fee received", "A talent paid a Direct Connect fee. The platform still has to confirm it.");
   await refreshSeekerVerification(connection.seekerId);
   await track("connect", payment.userId, { via: "paystack" });
   return "verified" as const;
@@ -653,6 +760,7 @@ export async function failPaystackPayment(reference: string) {
   const payment = await prisma.payment.findFirst({
     where: { provider: "paystack", status: "pending", OR: [{ providerRef: reference }, { connectionId: reference }] },
   });
+  if (payment?.successFeeId) return failSuccessFeePayment(payment.id, payment.successFeeId);
   if (!payment?.connectionId) return "failed" as const;
   await prisma.payment.updateMany({ where: { id: payment.id, status: "pending" }, data: { status: "failed" } });
   await prisma.connection.updateMany({ where: { id: payment.connectionId, status: "pending_payment" }, data: { status: "payment_failed" } });

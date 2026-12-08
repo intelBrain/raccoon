@@ -3,11 +3,15 @@ import test from "node:test";
 import { inspectProjectFile, projectFileSignatureMatches, projectFileType } from "./project-files.ts";
 import {
   canAward,
+  depositIsReleasable,
+  projectDepositMinor,
   conversionCaption,
   holdProjectFunds,
   matchReason,
   nextProjectAction,
   parseOutcomeNote,
+  parsePayRange,
+  parsePreferredPay,
   parseProjectInput,
   paystackIsConfigured,
   portfolioOutcome,
@@ -169,14 +173,14 @@ test("outcome notes are optional", () => {
 
 test("match reasons do not claim a similar project when the count is zero", () => {
   const skillOnly = matchReason(["Python", "data"], 0);
-  assert.equal(skillOnly, "Skill match: Python, data");
+  assert.equal(skillOnly, "Skill match · Python, data");
   assert.equal(/similar/i.test(skillOnly), false);
   assert.equal(/strong match/i.test(skillOnly), false);
   const open = matchReason([], 4);
   assert.equal(open, "Open to new talent");
   assert.equal(/similar|project/i.test(open), false);
   assert.equal(similarCompletedCount([["Python"], ["Python", "data"]], []), 0);
-  assert.equal(matchReason(["Python"], 3), "Strong match: 3 similar completed projects");
+  assert.equal(matchReason(["Python"], 3), "Strong skill match · 3 similar projects completed");
   const ranked = rankOpenProjects([
     { id: "none", skills: ["Python"], createdAt: 9, similarCompleted: 0 },
     { id: "proven", skills: ["Python"], createdAt: 1, similarCompleted: 3 },
@@ -226,6 +230,7 @@ test("project budgets stay in minor units and the currency the business entered"
     timeline: "3 weeks",
     budget: "1500.50",
     currency: "gbp",
+    responseHours: "72",
   });
   assert.equal(parsed.budgetMinor, 150050);
   assert.equal(parsed.currency, "GBP");
@@ -233,6 +238,18 @@ test("project budgets stay in minor units and the currency the business entered"
   assert.equal(paystackIsConfigured(""), false);
   assert.equal(paystackIsConfigured("short-secret"), false);
   assert.equal(paystackIsConfigured("x".repeat(16)), true);
+});
+
+test("project pay is a range and a talent quote must sit inside it", () => {
+  const range = parsePayRange("500", "1500.50");
+  assert.deepEqual(range, { minMinor: 50000, maxMinor: 150050 });
+  assert.equal(parsePreferredPay("800", range), 80000);
+  assert.equal(parsePreferredPay("500", range), 50000);
+  assert.equal(parsePreferredPay("1500.50", range), 150050);
+  assert.equal(parsePreferredPay("900", null), null);
+  assert.throws(() => parsePayRange("2000", "100"), /lowest pay/);
+  assert.throws(() => parsePreferredPay("400", range), /inside the posted range/);
+  assert.throws(() => parsePreferredPay("", range), /preferred pay/);
 });
 
 const awardReady = {
@@ -321,9 +338,19 @@ test("award is refused without sample project, CV, 3 points, or a paid direct co
   }
   assert.match(missingSample.message ?? "", /sample project/);
   assert.match(missingCv.message ?? "", /CV/);
+  assert.equal(canAward({ ...awardReady, hasCv: false, requireCv: false }).allowed, true);
   assert.match(missingPoints.message ?? "", /three skill points/);
   assert.match(missingConnect.message ?? "", /paid Direct Connect/);
   assert.doesNotMatch(missingConnect.message ?? "", /identity|kyc/i);
+});
+
+test("a project deposit is 10 percent and releases at 30 percent of the milestones", () => {
+  assert.equal(projectDepositMinor(250000), 25000);
+  assert.equal(projectDepositMinor(105), 10);
+  assert.equal(projectDepositMinor(0), 0);
+  assert.equal(depositIsReleasable(0, 3), false);
+  assert.equal(depositIsReleasable(1, 3), true);
+  assert.equal(depositIsReleasable(1, 4), false);
 });
 
 test("project files require a pdf, png, jpg, or docx signature", () => {

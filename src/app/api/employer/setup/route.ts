@@ -100,7 +100,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "An account with this email already exists." }, { status: 409 });
     }
     console.error("Could not complete the HR employer setup:", error);
-    return NextResponse.json({ error: "Could not complete employer account setup. Please try again." }, {
+    return NextResponse.json({ error: "Could not complete business account setup. Please try again." }, {
       status: 503,
       headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" },
     });

@@ -15,6 +15,7 @@ export const PERMISSIONS = {
   "platform:payments": ["admin"],
   "users:delete": ["admin"],
   "platform:fees": ["admin"],
+  "fees:direct-connect": ["admin"],
   "portfolio:revoke": ["admin"],
   "departments:read": ["admin"],
   "departments:workspace": ["admin"],
@@ -28,8 +29,12 @@ export const PERMISSIONS = {
   "it:accounts": ["admin"],
   "it:audit": ["admin"],
   "legal:records": ["admin"],
+  "legal:enforce": ["admin"],
   "site:social": ["admin"],
+  "site:hero": ["admin"],
   "guide:edit": ["admin"],
+  "site:feedback": ["admin"],
+  "pathways:manage": ["admin"],
 } as const;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -45,8 +50,13 @@ const DEPARTMENT_PERMISSIONS: Partial<Record<Permission, readonly string[]>> = {
   "it:accounts": ["it"],
   "it:audit": ["it"],
   "legal:records": ["legal"],
+  "legal:enforce": ["legal"],
   "site:social": ["human-resources", "it"],
+  "site:hero": ["human-resources"],
   "guide:edit": ["human-resources"],
+  "site:feedback": ["human-resources"],
+  "fees:direct-connect": ["human-resources", "finance", "accounting"],
+  "pathways:manage": ["human-resources"],
 };
 
 export function can(role: string, permission: Permission, attributes?: Record<string, unknown>) {

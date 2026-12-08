@@ -1,3 +1,5 @@
+import { parseResponseHours } from "./response-window.ts";
+
 export const JOB_CURRENCIES = ["KES", "USD", "GBP", "EUR", "NGN", "ZAR"] as const;
 export const JOB_TYPES = ["full-time", "part-time", "contract", "internship", "temporary"] as const;
 export const WORK_ARRANGEMENTS = ["remote", "hybrid", "onsite"] as const;
@@ -17,6 +19,8 @@ export type ParsedJobInput = {
   currency: (typeof JOB_CURRENCIES)[number];
   source: "raccoon" | "linkedin" | "external";
   sourceUrl: string | null;
+  openToFirstProject: boolean;
+  responseHours: number;
 };
 
 function valueAsText(value: unknown) {
@@ -54,7 +58,12 @@ function list(value: unknown, label: string): string[] {
   return result;
 }
 
-export function parseJobInput(input: Record<string, unknown>, defaultCurrency = "USD"): ParsedJobInput {
+export function parseJobInput(
+  input: Record<string, unknown>,
+  defaultCurrency = "USD",
+  limits?: { minDescription?: number },
+): ParsedJobInput {
+  const minDescription = limits?.minDescription ?? 40;
   const title = valueAsText(input.title);
   const descriptionMd = valueAsText(input.descriptionMd ?? input.description);
   const location = valueAsText(input.location);
@@ -94,7 +103,7 @@ export function parseJobInput(input: Record<string, unknown>, defaultCurrency = 
   if (
     title.length < 2 ||
     title.length > 160 ||
-    descriptionMd.length < 40 ||
+    descriptionMd.length < minDescription ||
     descriptionMd.length > 20_000 ||
     location.length < 2 ||
     location.length > 200 ||
@@ -121,5 +130,7 @@ export function parseJobInput(input: Record<string, unknown>, defaultCurrency = 
     currency,
     source,
     sourceUrl,
+    openToFirstProject: input.openToFirstProject === true || input.openToFirstProject === "yes" || input.openToFirstProject === "on",
+    responseHours: parseResponseHours(input.responseHours),
   };
 }

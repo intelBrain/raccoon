@@ -46,7 +46,7 @@ export async function initializePaystack(input: {
   callbackUrl: string;
 }) {
   const charge = paystackAmount(input.amountMinor, input.currency);
-  if (!charge || input.secret.length < 16) throw new Error("Paystack is not configured.");
+  if (!charge || input.secret.length < 16) throw new Error("Direct Connect is not configured.");
   const response = await fetch("https://api.paystack.co/transaction/initialize", {
     method: "POST",
     headers: { Authorization: `Bearer ${input.secret}`, "Content-Type": "application/json" },
@@ -62,7 +62,7 @@ export async function initializePaystack(input: {
   const result = await response.json() as { status?: boolean; data?: { authorization_url?: string; reference?: string } };
   const authorizationUrl = result.data?.authorization_url ?? "";
   if (!response.ok || result.status !== true || !paystackCheckoutUrl(authorizationUrl)) {
-    throw new Error("Paystack could not start the payment.");
+    throw new Error("Direct Connect could not start the payment.");
   }
   return { authorizationUrl, reference: result.data?.reference || input.reference };
 }

@@ -27,9 +27,9 @@ export default async function MpesaPayPage({
         <p className="text-sm font-medium text-slate-500">Payment method retired</p>
         <h1 className="mt-2 text-2xl font-semibold">M-Pesa is no longer used</h1>
         <p className="mt-2 text-sm leading-6 text-slate-600">
-          Raccoon does not collect the Direct Connect fee for {payment.connection?.job?.title ?? "this role"} by M-Pesa, and it does not ask you to send money to a phone number. Pay with Paystack instead.
+          Raccoon does not collect the Direct Connect fee for {payment.connection?.job?.title ?? "this role"} by M-Pesa, and it does not ask you to send money to a phone number. Pay the Direct Connect fee instead.
         </p>
-        <Link href="/pricing" className="button-primary mt-5 inline-flex rounded-xl px-4 py-2 text-sm font-semibold">View Paystack pricing</Link>
+        <Link href="/pricing" className="button-primary mt-5 inline-flex rounded-xl px-4 py-2 text-sm font-semibold">View Direct Connect pricing</Link>
       </Card>
     </div>
   );

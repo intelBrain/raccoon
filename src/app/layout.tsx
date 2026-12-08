@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono, JetBrains_Mono, Open_Sans } from "next/font/google";
+import { Suspense } from "react";
+import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Nav } from "@/components/nav";
 import { HelpChatLoader } from "@/components/help-chat-loader";
 import { SiteFooter } from "@/components/site-footer";
 import { ClickTrace } from "@/components/click-trace";
 import { CookieConsent } from "@/components/cookie-consent";
+import { PlatformNotice } from "@/components/platform-notice";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -14,16 +16,6 @@ const geistSans = Geist({
 
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
-
-const jetBrainsMono = JetBrains_Mono({
-  variable: "--font-jetbrains-mono",
-  subsets: ["latin"],
-});
-
-const openSans = Open_Sans({
-  variable: "--font-open-sans",
   subsets: ["latin"],
 });
 
@@ -38,7 +30,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} ${jetBrainsMono.variable} ${openSans.variable} h-full antialiased`} suppressHydrationWarning>
+    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`} suppressHydrationWarning>
       <head>
         <script
           dangerouslySetInnerHTML={{
@@ -47,11 +39,16 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         />
       </head>
       <body className="min-h-full flex flex-col">
+        <Suspense fallback={null}>
+          <PlatformNotice />
+        </Suspense>
         <Nav />
-        <div className="mx-auto w-full max-w-7xl flex-1 px-4 py-8">{children}</div>
+        <div className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 sm:px-6 sm:py-8 lg:px-8">{children}</div>
         <SiteFooter />
         <CookieConsent />
-        <HelpChatLoader />
+        <Suspense fallback={null}>
+          <HelpChatLoader />
+        </Suspense>
         <ClickTrace />
       </body>
     </html>

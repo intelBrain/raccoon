@@ -2,6 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { DeadlineField } from "@/components/deadline-field";
+import { ResponseWindowField } from "@/components/response-window-field";
+import { Button } from "@/components/ui";
 
 type Source = {
   seekerId: string;
@@ -21,12 +23,20 @@ export function ProjectComposer({
   configured,
   error,
   source,
+  allowTeams = false,
+  canPost = true,
+  signInHref = "/login?redirectTo=%2Fprojects%2Fnew",
+  registerHref = "/register?role=employer&redirectTo=%2Fprojects%2Fnew",
 }: {
   currencies: readonly string[];
   currency: string;
   configured: boolean;
   error?: string;
   source: Source | null;
+  allowTeams?: boolean;
+  canPost?: boolean;
+  signInHref?: string;
+  registerHref?: string;
 }) {
   const [title, setTitle] = useState(source?.title ?? "");
   const [deliverables, setDeliverables] = useState(source?.deliverables ?? "");
@@ -74,6 +84,10 @@ export function ProjectComposer({
       method="post"
       className="project-composer"
       onSubmit={(event) => {
+        if (!canPost) {
+          event.preventDefault();
+          return;
+        }
         const message = validate();
         if (!message) {
           setProblem("");
@@ -92,7 +106,7 @@ export function ProjectComposer({
       {problem ? <p role="alert" className="form-alert form-alert-error">{problem}</p> : null}
       {!configured ? (
         <p role="status" className="form-alert form-alert-warning">
-          Payment is not configured. You can still post. Talent is not marked paid until Paystack confirms the charge.
+          Payment is not configured. You can still post. Talent is not marked paid until Direct Connect confirms the charge.
         </p>
       ) : null}
       <div className="composer-layout">
@@ -120,6 +134,7 @@ export function ProjectComposer({
             <input name="timeline" required minLength={2} maxLength={80} placeholder="2 weeks" value={timeline} onChange={(event) => setTimeline(event.target.value)} />
           </label>
           <DeadlineField />
+          <ResponseWindowField />
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="composer-field">
               <span>Budget</span>
@@ -132,12 +147,52 @@ export function ProjectComposer({
               </select>
             </label>
           </div>
+          {allowTeams ? (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="composer-field">
+                <span>Team size</span>
+                <select name="teamSize" defaultValue="1">
+                  <option value="1">1 person</option>
+                  <option value="2">2 people</option>
+                  <option value="3">3 people</option>
+                  <option value="4">4 people</option>
+                </select>
+              </label>
+              <label className="composer-field">
+                <span>Payment agreement</span>
+                <select name="paymentSplit" defaultValue="leader">
+                  <option value="leader">Lead receives the release</option>
+                  <option value="equal">Team agrees to split equally</option>
+                </select>
+              </label>
+            </div>
+          ) : null}
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" name="firstProject" value="yes" />
+            <span>Suitable for a first verified project. Clear scope, realistic timeline.</span>
+          </label>
+          {allowTeams ? (
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" name="showTeamNames" value="yes" defaultChecked />
+              <span>Show teammate names on the Outcome Card.</span>
+            </label>
+          ) : null}
           <p className="text-xs text-[var(--muted)]">
             {source
               ? `Previous budget was ${source.previousBudget}. Change it if this invitation is different. Payment is not skipped.`
-              : "The budget is stored in the currency you choose. You pay when you accept someone."}
+              : "The budget is stored in the currency you choose. You pay when the work is done. When you accept someone, you can pay 10% and release it once the project is 30% complete."}
           </p>
-          <button className="button-primary promise-cta" type="submit">{source ? "Send invitation" : "Post project"}</button>
+          {canPost ? (
+            <button className="button-primary promise-cta" type="submit">{source ? "Send invitation" : "Post project"}</button>
+          ) : (
+            <div className="grid gap-3">
+              <p className="text-sm text-[var(--muted)]">Sign in with a business account, or create one, to publish this project.</p>
+              <div className="flex flex-wrap gap-3">
+                <Button href={signInHref} className="promise-cta">Sign in</Button>
+                <Button href={registerHref} variant="ghost" className="promise-cta">Create a business account</Button>
+              </div>
+            </div>
+          )}
         </div>
         <aside className="composer-preview" aria-label="Public project card preview">
           <p className="eyebrow-label">LIVE PREVIEW</p>

@@ -5,6 +5,8 @@ import { ADMIN_PAGE_SIZE, addRevenue, adminHref, adminMoneyLabel, endOfFilterDat
 import { getPayoutCurrencies } from "@/lib/admin-actions";
 import { prisma } from "@/lib/db";
 import { formatProjectMoney } from "@/lib/project-loop";
+import { destinationLabel, ESCROW_RAILS, escrowRailLabel, isEscrowRail, readEscrowMoney, type EscrowDestination } from "@/lib/escrow-rails";
+import { parseJson } from "@/lib/json";
 
 export const dynamic = "force-dynamic";
 
@@ -93,7 +95,8 @@ export default async function AdminPaymentsPage({
       where: { id: recordId },
       select: {
         id: true, status: true, amountMinor: true, currency: true, releaseSource: true, opsResolvedAt: true,
-        project: { select: { title: true, employerCompletedAt: true, seekerCompletedAt: true } },
+        employer: { select: { attributes: true } },
+        project: { select: { title: true, employerCompletedAt: true, seekerCompletedAt: true, acceptedSeeker: { select: { name: true, attributes: true } } } },
       },
     }) : Promise.resolve(null),
   ]);
@@ -119,6 +122,31 @@ export default async function AdminPaymentsPage({
       },
     }) : Promise.resolve([]),
   ]);
+  const [waitingFees, platformHolds, incomingEscrow] = await Promise.all([
+    prisma.connection.findMany({
+      where: { status: "awaiting_confirmation", paidAt: { not: null } },
+      orderBy: { paidAt: "desc" },
+      take: 12,
+      select: {
+        id: true, feeMinor: true, currency: true,
+        seeker: { select: { name: true } },
+        job: { select: { title: true } },
+        project: { select: { title: true } },
+        payment: { select: { method: true } },
+      },
+    }),
+    prisma.connection.groupBy({ by: ["currency"], where: { status: "held" }, _sum: { feeMinor: true } }),
+    prisma.projectEscrow.findMany({
+      where: { status: "awaiting_payment", provider: { in: [...ESCROW_RAILS] } },
+      orderBy: { updatedAt: "desc" },
+      take: 12,
+      select: {
+        id: true, amountMinor: true, currency: true, provider: true, metadataJson: true,
+        employer: { select: { name: true } },
+        project: { select: { title: true } },
+      },
+    }),
+  ]);
   const revenue = addRevenue([
     ...succeededGroups.map((row) => ({ currency: row.currency, amountMinor: row._sum.amountMinor ?? 0 })),
     ...releasedGroups.map((row) => ({ currency: row.currency, amountMinor: row._sum.amountMinor ?? 0 })),
@@ -136,9 +164,59 @@ export default async function AdminPaymentsPage({
     <div className="admin-page">
       <header className="admin-page-head">
         <h1>Payments</h1>
-        <p>Direct Connect payments and project escrow. Status words: pending, completed, refunded, failed, awaiting, held, released.</p>
+        <p>Direct Connect fees are confirmed here, then the talent releases them into the platform account. Project escrow is released to the talent after the work is delivered.</p>
       </header>
       <AdminFlash notice={safeFlash(oneParam(query.notice))} error={safeFlash(oneParam(query.error))} />
+      <section className="admin-panel">
+        <h2>Platform account</h2>
+        <p className="admin-note">Direct Connect fees the talent has released. Project pay is not included.</p>
+        {platformHolds.length === 0 ? <AdminEmpty>No released Direct Connect fees yet.</AdminEmpty> : (
+          <ul className="admin-revenue">{platformHolds.map((row) => <li key={row.currency}>{formatProjectMoney(row._sum.feeMinor ?? 0, row.currency)}</li>)}</ul>
+        )}
+      </section>
+      <section className="admin-panel">
+        <h2>Fees waiting for confirmation</h2>
+        {waitingFees.length === 0 ? <AdminEmpty>No Direct Connect fees are waiting.</AdminEmpty> : (
+          <div className="admin-live">
+            {waitingFees.map((fee) => (
+              <article key={fee.id}>
+                <p>{fee.seeker.name} · {fee.job?.title ?? fee.project?.title ?? "Direct Connect"} · {formatProjectMoney(fee.feeMinor, fee.currency)}{escrowRailLabel(fee.payment?.method) ? ` · ${escrowRailLabel(fee.payment?.method)}` : ""}</p>
+                <form action="/api/admin/control" method="post" className="grid gap-2">
+                  <input type="hidden" name="action" value="connect-confirm" />
+                  <input type="hidden" name="connectionId" value={fee.id} />
+                  <input type="hidden" name="returnTo" value="/admin/payments" />
+                  <label className="ops-check"><input type="checkbox" name="confirm" value="yes" required /> The money has been paid.</label>
+                  <button className="button-primary min-h-11 w-fit rounded-full px-4 text-sm" type="submit">Confirm payment</button>
+                </form>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+      <section className="admin-panel">
+        <h2>Escrow transfers waiting</h2>
+        <p className="admin-note">Project pay a business sent by Skrill, PayPal, M-Pesa, or a bank account. Confirming it holds the money until the work is delivered.</p>
+        {incomingEscrow.length === 0 ? <AdminEmpty>No escrow transfers are waiting.</AdminEmpty> : (
+          <div className="admin-live">
+            {incomingEscrow.map((row) => {
+              const send = parseJson<{ send?: EscrowDestination }>(row.metadataJson, {}).send;
+              const via = send && isEscrowRail(send.rail) ? destinationLabel(send) : escrowRailLabel(row.provider);
+              return (
+                <article key={row.id}>
+                  <p>{row.employer.name} · {row.project.title} · {formatProjectMoney(row.amountMinor, row.currency)} · {via}</p>
+                  <form action="/api/admin/control" method="post" className="grid gap-2">
+                    <input type="hidden" name="action" value="escrow-receive" />
+                    <input type="hidden" name="escrowId" value={row.id} />
+                    <input type="hidden" name="returnTo" value="/admin/payments" />
+                    <label className="ops-check"><input type="checkbox" name="confirm" value="yes" required /> The money has been paid into escrow.</label>
+                    <button className="button-primary min-h-11 w-fit rounded-full px-4 text-sm" type="submit">Confirm transfer</button>
+                  </form>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
       <section className="admin-panel">
         <h2>Revenue by currency</h2>
         <p className="admin-note">Succeeded payments and released escrow, grouped by currency. Amounts are not converted and there is no combined total.</p>
@@ -151,7 +229,7 @@ export default async function AdminPaymentsPage({
       {confirm === "refund" && (confirmPayment || confirmEscrow) ? (
         <ConfirmPost
           fields={{ action: "refund", kind: confirmPayment ? "payment" : "escrow", recordId: (confirmPayment ?? confirmEscrow)!.id, returnTo }}
-          consequence="This records the payment as refunded. Raccoon will not contact Paystack or any other provider, and the talent is not marked paid. No outcome card is created."
+          consequence={confirmEscrow ? `This records the escrow as refunded. ${(() => { const receive = readEscrowMoney(confirmEscrow.employer.attributes).receive; return receive ? `Return it to ${destinationLabel(receive)}.` : "The business has not chosen Skrill, PayPal, M-Pesa, or a bank account for the return."; })()} Raccoon will not contact a payment provider, and the talent is not marked paid.` : "This records the payment as refunded. Raccoon will not contact a payment provider, and the talent is not marked paid. No outcome card is created."}
           submitLabel="Record refund"
           cancelHref={returnTo}
         />
@@ -160,7 +238,10 @@ export default async function AdminPaymentsPage({
         bothMarks && confirmEscrow.status !== "released" && confirmEscrow.status !== "refunded" ? (
           <ConfirmPost
             fields={{ action: "escrow-release", escrowId: confirmEscrow.id, returnTo }}
-            consequence={`This releases escrow for ${confirmEscrow.project.title} because both sides marked the project complete. The record will say Released by an administrator. It is not a Paystack confirmation. An outcome card is created.`}
+            consequence={`This releases escrow for ${confirmEscrow.project.title} because both sides marked the project complete. ${(() => {
+              const receive = readEscrowMoney(confirmEscrow.project.acceptedSeeker?.attributes).receive;
+              return receive ? `Send the payout to ${destinationLabel(receive)}.` : "The talent has not chosen Skrill, PayPal, M-Pesa, or a bank account yet.";
+            })()} The record will say Released by an administrator. An outcome card is created.`}
             submitLabel="Release escrow"
             cancelHref={returnTo}
           />

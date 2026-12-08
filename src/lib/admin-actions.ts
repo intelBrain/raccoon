@@ -31,6 +31,8 @@ import { canPlatformAdminChangeAccountStatus, parseAccountStatus } from "@/lib/a
 import { prisma } from "@/lib/db";
 import { smtpIsConfigured } from "@/lib/email";
 import { notify } from "@/lib/notify";
+import { creditTeamOutcome, notifyProjectReleased } from "@/lib/projects";
+import { openSuccessFee } from "@/lib/success-fee";
 import { asEscrowStatus, asProjectStatus, portfolioOutcome, portfolioSummary } from "@/lib/project-loop";
 
 export class AdminControlError extends Error {}
@@ -231,11 +233,12 @@ export async function releaseEscrowByAdmin(actorId: string, escrowId: string) {
       outcomeSummary: portfolioOutcome(project.deliverables, [project.employerOutcomeNote, project.seekerOutcomeNote]),
       completedAt: now,
     };
-    await tx.portfolioItem.upsert({
+    const savedCard = await tx.portfolioItem.upsert({
       where: { projectId: project.id },
       create: { ...card, projectId: project.id },
       update: card,
     });
+    await creditTeamOutcome(tx, project.id, savedCard.id, seekerId);
     await tx.auditLog.create({
       data: auditRow(actorId, "admin.escrow.release", "ProjectEscrow", escrow.id, {
         adminId: actorId,
@@ -246,6 +249,16 @@ export async function releaseEscrowByAdmin(actorId: string, escrowId: string) {
         createPortfolio: true,
       }),
     });
+  });
+  await notifyProjectReleased(project.id, seekerId, project.employerId, project.title);
+  await openSuccessFee({
+    seekerId,
+    employerId: project.employerId,
+    targetKind: "project",
+    targetId: project.id,
+    label: project.title,
+    paidMinor: escrow.amountMinor,
+    currency: escrow.currency,
   });
   return "Released by an administrator. This is not a Paystack confirmation. An outcome card was created.";
 }

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { currentUser, isPlatformAdmin } from "@/lib/auth";
+import { currentUser } from "@/lib/auth";
 import { can } from "@/lib/rbac";
 import { hasSameOrigin } from "@/lib/request-origin";
 import {
@@ -20,12 +20,8 @@ export async function POST(request: NextRequest) {
     department: user.department,
     suspended: user.status !== "active",
   };
-  if (
-    !isPlatformAdmin(user) &&
-    !can(user.role, "hr:people", attributes) &&
-    !can(user.role, "it:audit", attributes)
-  ) {
-    return NextResponse.json({ error: "Only platform, HR, or IT administrators can change this fee." }, { status: 403 });
+  if (!can(user.role, "fees:direct-connect", attributes)) {
+    return NextResponse.json({ error: "Only platform, HR, accounting, or finance administrators can change this fee." }, { status: 403 });
   }
 
   let body: unknown;

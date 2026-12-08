@@ -3,6 +3,8 @@ import { AdminFlash, ConfirmPost, StatusPill } from "@/components/admin-ui";
 import { AdminSiteSettings } from "@/components/admin-site-settings";
 import { DirectConnectFeeSettings } from "@/components/direct-connect-fee-settings";
 import { GuideEditor } from "@/components/guide-editor";
+import { HomepageFeedbackEditor } from "@/components/homepage-feedback-editor";
+import { FeedbackReview } from "@/components/feedback-review";
 import { Card } from "@/components/ui";
 import {
   getCommissionBps,
@@ -14,10 +16,15 @@ import { prisma } from "@/lib/db";
 import { getDirectConnectBaseFee } from "@/lib/direct-connect-fee";
 import { smtpIsConfigured } from "@/lib/email";
 import { getGuidePairs } from "@/lib/guide-store";
-import { getHomepageHeaderOverride } from "@/lib/homepage-header-store";
+import { getHomepageFeedback } from "@/lib/homepage-feedback-store";
+import { pendingFeedback } from "@/lib/platform-feedback";
+import { getHomepagePresentation } from "@/lib/homepage-header-store";
 import { getHomepageStatOverrides } from "@/lib/homepage-stats-store";
 import { getBlackNovemberPromo } from "@/lib/promo";
 import { getSocialLinks } from "@/lib/social";
+import { readHeroLibrary } from "@/lib/hero-photo-store";
+import { getPathwaySettings } from "@/lib/pathways-store";
+import { PathwaySettingsForm } from "@/components/pathway-settings-form";
 
 export const dynamic = "force-dynamic";
 
@@ -37,11 +44,15 @@ export default async function PlatformSettingsPage({
     directConnectFee,
     flags,
     homepageStats,
-    homepageHeader,
+    homepagePresentation,
     guidePairs,
+    feedbackPosts,
+    waitingFeedback,
     liveOpenJobs,
     liveSeekers,
     liveEmployers,
+    heroLibrary,
+    pathways,
   ] = await Promise.all([
     getCommissionBps(),
     getPayoutCurrencies(),
@@ -51,11 +62,15 @@ export default async function PlatformSettingsPage({
     getDirectConnectBaseFee(),
     prisma.featureFlag.findMany({ select: { id: true, key: true, enabled: true }, orderBy: { key: "asc" } }),
     getHomepageStatOverrides(),
-    getHomepageHeaderOverride(),
+    getHomepagePresentation(),
     getGuidePairs(),
+    getHomepageFeedback(),
+    pendingFeedback(),
     prisma.job.count({ where: { status: "open", deletedAt: null } }),
     prisma.user.count({ where: { role: "seeker", status: "active", deletedAt: null } }),
     prisma.user.count({ where: { role: "employer", status: "active", deletedAt: null } }),
+    readHeroLibrary(),
+    getPathwaySettings(),
   ]);
   let draftBps: number | null = null;
   let commissionError = "";
@@ -147,6 +162,11 @@ export default async function PlatformSettingsPage({
       <section className="admin-panel">
         <DirectConnectFeeSettings initialFeeMinor={directConnectFee} />
       </section>
+      <section className="admin-panel" id="pathways">
+        <h2>Students, teams, and first jobs</h2>
+        <p className="admin-note">These switches show or hide the student path, small project teams, and junior-friendly role labels. Existing projects stay as they are.</p>
+        <PathwaySettingsForm settings={pathways} returnTo="/admin/settings" />
+      </section>
       <section className="admin-panel">
         <h2>Feature flags</h2>
         <ul className="admin-list">
@@ -164,6 +184,14 @@ export default async function PlatformSettingsPage({
           {flags.length === 0 ? <li>No feature flags yet.</li> : null}
         </ul>
       </section>
+      <section className="admin-panel" id="homepage-feedback">
+        <h2>Homepage feedback</h2>
+        <Card>
+          <p className="mb-3 text-sm text-slate-500">These posts replace the public counts. Human Resources can edit them too. Leave the list empty to show the examples again. Ratings from talent and businesses appear here first.</p>
+          <FeedbackReview initial={waitingFeedback.map((post) => ({ id: post.id, name: post.user.name, role: post.role, stars: post.stars, quote: post.quote }))} />
+          <div className="mt-4"><HomepageFeedbackEditor initial={feedbackPosts} /></div>
+        </Card>
+      </section>
       <section className="admin-panel" id="raccoon-guide">
         <h2>Raccoon guide</h2>
         <Card>
@@ -175,7 +203,10 @@ export default async function PlatformSettingsPage({
         initialSocialLinks={socialLinks}
         homepageStats={homepageStats}
         liveHomepageStats={{ openOpportunities: liveOpenJobs, jobSeekers: liveSeekers, employers: liveEmployers }}
-        homepageHeader={homepageHeader}
+        homepageHeader={homepagePresentation.header}
+        homepageCopy={homepagePresentation.copy}
+        heroSlides={heroLibrary.slides}
+        hiddenHeroPhotos={heroLibrary.hidden}
       />
       <p className="admin-note"><Link href="/admin/departments">Department workspaces</Link> stay separate from this control panel.</p>
     </div>

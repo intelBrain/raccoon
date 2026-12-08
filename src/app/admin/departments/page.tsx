@@ -6,6 +6,7 @@ import { can } from "@/lib/rbac";
 import { DEPARTMENTS } from "@/lib/department-types";
 import Link from "next/link";
 import { AdminDepartmentManagement } from "@/components/admin-department-management";
+import { FlBrand, FlUser } from "@/components/ops-shell";
 
 export const dynamic = "force-dynamic";
 
@@ -35,15 +36,19 @@ export default async function AdminDepartmentsPage() {
     ? DEPARTMENTS.map((department) => ({ ...department, admins: [] }))
     : departments;
   return (
-    <main className="admin-directory-page mx-auto max-w-5xl space-y-6">
-      <header className="workspace-hero">
-        <p className="text-sm font-medium text-sky-700">Raccoon · Organization</p>
-        <h1 className="mt-1 text-3xl font-semibold tracking-tight">Departments</h1>
+    <main className="fl-app fl-directory">
+      <header className="fl-bar">
+        <FlBrand title="Departments" detail={DEPARTMENTS.find((item) => item.id === user.department)?.name ?? "Platform Admin"} />
+        <FlUser name={user.name} />
+      </header>
+      <div className="fl-directory-main">
+      <header className="fl-page-head">
+        <h1>Departments</h1>
         <p className="mt-2 text-sm text-slate-500">
           Manage department workspaces and access. Each department account is restricted to its assigned workspace; only the platform administrator can create or change department logins.
         </p>
         {isPlatformAdmin(user) ? (
-          <Link className="admin-action-button mt-4" href="/admin/password">Change platform admin password</Link>
+          <Link className="quiet-link mt-4 text-sm" href="/admin/password">Change platform admin password</Link>
         ) : (
           <p className="mt-4 text-sm text-slate-500">Department login details are managed by the platform administrator.</p>
         )}
@@ -58,6 +63,7 @@ export default async function AdminDepartmentsPage() {
           suspended: user.status !== "active",
         })}
       />
+      </div>
     </main>
   );
 }

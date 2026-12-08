@@ -27,10 +27,10 @@ const sections: LegalSection[] = [
     ),
   },
   {
-    title: "Green — job seekers",
+    title: "Green — talent",
     content: (
       <p>
-        Green is shown to a job seeker who has a sample project with a title and summary, a CV on file,
+        Green is shown on a talent account that has a sample project with a title and summary, a CV on file,
         three skill points, and a paid Direct Connect. An identity document is not required.
         The checkmark reflects those recorded steps only. It does not certify qualifications, work
         authorization, experience, or suitability for a role.
@@ -38,11 +38,11 @@ const sections: LegalSection[] = [
     ),
   },
   {
-    title: "Blue — employers",
+    title: "Blue — businesses",
     content: (
       <p>
-        Blue is shown to an employer after Human Resources has approved all company verification documents
-        on file and the employer account&apos;s review status is verified. It indicates that document review
+        Blue is shown on a business account after Human Resources has approved all company verification documents
+        on file and the business account&apos;s review status is verified. It indicates that document review
         recorded by Raccoon; it is not a guarantee of a company&apos;s conduct, solvency, job listing, or offer.
       </p>
     ),

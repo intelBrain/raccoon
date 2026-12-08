@@ -4,16 +4,25 @@ import type { ReactNode } from "react";
 
 export function Logo() {
   return (
-    <Link href="/" className="brand-logo" aria-label="Raccoon home">
-      <Image
-        src="/raccoon-logo.png"
-        alt=""
-        width={881}
-        height={245}
-        priority
-        className="brand-logo-image"
-      />
-    </Link>
+    <a href="/" className="brand-logo" aria-label="Raccoon home">
+      <span className="brand-logo-slot">
+        <Image
+          src="/raccoon-logo.png"
+          alt=""
+          width={881}
+          height={245}
+          priority
+          className="brand-logo-image brand-logo-on-light"
+        />
+        <Image
+          src="/raccoon-logo-on-dark.png"
+          alt=""
+          width={881}
+          height={245}
+          className="brand-logo-image brand-logo-on-dark"
+        />
+      </span>
+    </a>
   );
 }
 

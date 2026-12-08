@@ -54,7 +54,7 @@ const sections: LegalSection[] = [
         </p>
         <p>
           Where configured, one-time credit or debit card payments are processed through Stripe Checkout.
-          Direct Connect fees are collected by Paystack. The connection opens only after the signed Paystack webhook matches the amount, currency, and payment reference. Binance Pay is not offered. Stripe must be
+          Direct Connect is the fee that unlocks the next step. The connection opens only after the payment matches the amount, currency, and payment reference. Binance Pay is not offered. Stripe must be
           configured with a verified webhook before production checkout is enabled. A sandbox transaction
           in a non-production environment is only a simulation and is not a real payment.
         </p>

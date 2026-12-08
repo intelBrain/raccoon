@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { AdminFlash, AdminTable, shortDate } from "@/components/admin-ui";
+import { DepartmentActions } from "@/components/department-actions";
 import { addRevenue, oneParam, safeFlash } from "@/lib/admin-control";
+import { APPLICATION_STAGES } from "@/lib/application-policy";
 import { prisma } from "@/lib/db";
+import { parseJson } from "@/lib/json";
 import { formatProjectMoney } from "@/lib/project-loop";
 
 export const dynamic = "force-dynamic";
@@ -14,6 +17,7 @@ export default async function PlatformOverviewPage({
   const query = await searchParams;
   const notice = safeFlash(oneParam(query.notice) || (query.accountUpdated === "1" ? "Account status updated." : ""));
   const error = safeFlash(oneParam(query.error));
+  const now = new Date();
   const [
     users,
     activeProjects,
@@ -27,6 +31,8 @@ export default async function PlatformOverviewPage({
     failedPayments,
     failedEscrows,
     disputes,
+    recentApplications,
+    recentProjectApplications,
   ] = await Promise.all([
     prisma.user.count({ where: { deletedAt: null, role: { in: ["seeker", "employer"] } } }),
     prisma.project.count({ where: { status: { in: ["accepted", "in_progress"] } } }),
@@ -59,26 +65,142 @@ export default async function PlatformOverviewPage({
       take: 5,
       select: { id: true, reason: true, createdAt: true, project: { select: { title: true } } },
     }),
+    prisma.application.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 6,
+      select: {
+        id: true,
+        stage: true,
+        createdAt: true,
+        seeker: { select: { name: true } },
+        job: { select: { title: true } },
+      },
+    }),
+    prisma.projectApplication.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 6,
+      select: {
+        id: true,
+        status: true,
+        createdAt: true,
+        seeker: { select: { name: true } },
+        project: { select: { id: true, title: true } },
+      },
+    }),
   ]);
   const revenue = addRevenue([
     ...succeededGroups.map((row) => ({ currency: row.currency, amountMinor: row._sum.amountMinor ?? 0 })),
     ...releasedGroups.map((row) => ({ currency: row.currency, amountMinor: row._sum.amountMinor ?? 0 })),
   ]);
   const alerts = failedPayments.length + failedEscrows.length + disputes.length;
+  const activeSince = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+  const [cancelledProjects, recentSignins, locations, noticeFlag, businesses] = await Promise.all([
+    prisma.project.count({ where: { status: "cancelled" } }),
+    prisma.user.count({ where: { deletedAt: null, role: { in: ["seeker", "employer"] }, lastLoginAt: { gte: activeSince } } }),
+    prisma.job.groupBy({ by: ["location"], where: { deletedAt: null }, _count: true, orderBy: { _count: { location: "desc" } }, take: 5 }),
+    prisma.featureFlag.findUnique({ where: { key: "platform.notice" } }),
+    prisma.user.findMany({
+      where: { deletedAt: null, role: "employer", status: "active" },
+      select: { id: true, name: true, email: true, employer: { select: { companyName: true } } },
+      orderBy: { name: "asc" },
+      take: 80,
+    }),
+  ]);
+  const finished = completedProjects + cancelledProjects + activeProjects;
+  const completion = finished === 0 ? 0 : Math.round((completedProjects / finished) * 100);
+  const noticePayload = parseJson<{ message?: string; maintenance?: boolean }>(noticeFlag?.payload, {});
 
   return (
     <div className="admin-page">
       <header className="admin-page-head">
-        <h1>Overview</h1>
-        <p>Counts for the live platform. Amounts stay in the currency they were charged.</p>
+        <h1>Control</h1>
+        <p>Accounts, listings, payments, disputes, and the site.</p>
+        <p><Link className="admin-action-button" href="/admin/listings">View all jobs and projects</Link></p>
       </header>
       <AdminFlash notice={notice} error={error} />
-      <section className="admin-metrics" aria-label="Counts">
+      <DepartmentActions
+        department="human-resources"
+        employers={businesses.map((business) => ({
+          id: business.id,
+          name: business.name,
+          email: business.email,
+          companyName: business.employer?.companyName ?? business.name,
+        }))}
+      />
+      <section className="x-surface admin-metrics" aria-label="Counts">
         <Link href="/admin/users"><span>Users</span><strong>{users.toLocaleString()}</strong></Link>
         <Link href="/admin/work"><span>Active projects</span><strong>{activeProjects.toLocaleString()}</strong><small>Accepted or in progress</small></Link>
         <Link href="/admin/work?pStatus=completed"><span>Completed projects</span><strong>{completedProjects.toLocaleString()}</strong></Link>
         <Link href="/admin/payments"><span>Succeeded or released</span><strong>{(succeededCount + releasedCount).toLocaleString()}</strong></Link>
         <Link href="/admin/disputes?status=open"><span>Pending disputes</span><strong>{openDisputes.toLocaleString()}</strong></Link>
+      </section>
+      <section className="admin-panel" aria-label="Platform control">
+        <h2>Control</h2>
+        <div className="admin-control-grid">
+          <Link href="/admin/users"><strong>Accounts</strong><span>Open, suspend, or remove</span></Link>
+          <Link href="/admin/listings"><strong>Listings</strong><span>Edit every job and project</span></Link>
+          <Link href="/admin/work"><strong>Live work</strong><span>Close a project or release pay</span></Link>
+          <Link href="/admin/payments?type=escrow"><strong>Escrow</strong><span>Hold, release, or refund project funds</span></Link>
+          <Link href="/admin/payments"><strong>Payments</strong><span>Review, resolve, or refund</span></Link>
+          <Link href="/admin/mail"><strong>Mail</strong><span>Send email and create mailboxes</span></Link>
+          <Link href="/admin/disputes"><strong>Disputes</strong><span>Decide open cases</span></Link>
+          <Link href="/admin/portfolio"><strong>Outcome cards</strong><span>Edit or revoke a card</span></Link>
+          <Link href="/admin/settings"><strong>Fees and site</strong><span>Prices, homepage, and flags</span></Link>
+          <Link href="/admin/departments"><strong>Departments</strong><span>Staff and their workspaces</span></Link>
+          <Link href="/admin/audit"><strong>Audit</strong><span>Every recorded action</span></Link>
+          <Link href="/admin/records"><strong>Records</strong><span>Stored platform records</span></Link>
+        </div>
+      </section>
+      <section className="admin-panel" aria-label="Happening now">
+        <h2>Happening now</h2>
+        <div className="admin-live">
+          {recentApplications.length === 0 && recentProjectApplications.length === 0 ? <p className="admin-empty">No applications yet.</p> : null}
+          {recentApplications.map((item) => (
+            <article key={item.id}>
+              <p><strong>{item.seeker.name}</strong> applied to {item.job.title}</p>
+              <p className="admin-note">{shortDate(item.createdAt)} · {item.stage.replaceAll("_", " ")}</p>
+              <form className="admin-filters" action="/api/applications/stage" method="post">
+                <input type="hidden" name="id" value={item.id} />
+                <input type="hidden" name="returnTo" value="/admin" />
+                <label>
+                  Stage
+                  <select name="stage" defaultValue={APPLICATION_STAGES.includes(item.stage as (typeof APPLICATION_STAGES)[number]) ? item.stage : "applied"}>
+                    {APPLICATION_STAGES.map((stage) => <option key={stage} value={stage}>{stage.replaceAll("_", " ")}</option>)}
+                  </select>
+                </label>
+                <button type="submit">Update</button>
+              </form>
+            </article>
+          ))}
+          {recentProjectApplications.map((item) => (
+            <article key={item.id}>
+              <p><strong>{item.seeker.name}</strong> · {item.project.title}</p>
+              <p className="admin-note">{shortDate(item.createdAt)} · {item.status.replaceAll("_", " ")} · <Link href={`/admin/work/projects/${item.project.id}`}>Open project</Link></p>
+            </article>
+          ))}
+        </div>
+      </section>
+      <section className="admin-panel">
+        <h2>Executive snapshot</h2>
+        <div className="ops-metrics">
+          <article><span>Completion</span><strong>{completion}%</strong><small>Completed against active, completed, and cancelled projects</small></article>
+          <article><span>Signed in · 30 days</span><strong>{recentSignins.toLocaleString()}</strong><small>Of {users.toLocaleString()} talent and business accounts</small></article>
+          <article><span>Open disputes</span><strong>{openDisputes.toLocaleString()}</strong><small><Link href="/admin/disputes?status=open">Escalations</Link></small></article>
+        </div>
+        <h3 className="ops-subhead">Where jobs are listed</h3>
+        {locations.length === 0 ? <p className="admin-empty">No job locations yet.</p> : (
+          <ul className="ops-list">
+            {locations.map((row) => <li key={row.location}><span>{row.location || "Unspecified"}</span><span>{row._count.toLocaleString()}</span></li>)}
+          </ul>
+        )}
+        <h3 className="ops-subhead">Notice</h3>
+        <p className="admin-note">Current: {noticePayload.maintenance ? "Maintenance banner on" : "Maintenance banner off"}{noticePayload.message ? ` · ${noticePayload.message}` : ""}</p>
+        <form action="/api/admin/announcement" method="post" className="ops-stack">
+          <label>Message<input name="message" maxLength={240} defaultValue={noticePayload.message ?? ""} placeholder="Short notice for every page" /></label>
+          <label className="ops-check"><input type="checkbox" name="maintenance" value="1" defaultChecked={Boolean(noticePayload.maintenance)} /> Show a maintenance banner. Sign-in and payments keep working.</label>
+          <label className="ops-check"><input type="checkbox" name="confirm" value="yes" required /> I understand this notice is shown on every public page.</label>
+          <button type="submit">Save notice</button>
+        </form>
       </section>
       <section className="admin-panel">
         <h2>Revenue by currency</h2>
@@ -94,13 +216,13 @@ export default async function PlatformOverviewPage({
         {alerts === 0 ? <p className="admin-empty">No failed payments or open disputes.</p> : (
           <ul className="admin-alert-list">
             {failedPayments.map((row) => (
-              <li key={row.id}><span className="admin-pill is-issue">Failed</span> Payment {formatProjectMoney(row.amountMinor, row.currency)} · {shortDate(row.createdAt)} · <Link href="/admin/payments?status=failed">Review</Link></li>
+              <li key={row.id}><span className="admin-pill is-issue">Failed</span><span>Payment {formatProjectMoney(row.amountMinor, row.currency)} · {shortDate(row.createdAt)}</span><Link href="/admin/payments?status=failed">Review</Link></li>
             ))}
             {failedEscrows.map((row) => (
-              <li key={row.id}><span className="admin-pill is-issue">Failed</span> Escrow {row.project.title} · {formatProjectMoney(row.amountMinor, row.currency)} · <Link href="/admin/payments?status=failed&type=escrow">Review</Link></li>
+              <li key={row.id}><span className="admin-pill is-issue">Failed</span><span>Escrow {row.project.title} · {formatProjectMoney(row.amountMinor, row.currency)}</span><Link href="/admin/payments?status=failed&type=escrow">Review</Link></li>
             ))}
             {disputes.map((row) => (
-              <li key={row.id}><span className="admin-pill is-pending">Open</span> {row.project.title}: {row.reason.slice(0, 120)} · <Link href={`/admin/disputes/${row.id}`}>Open</Link></li>
+              <li key={row.id}><span className="admin-pill is-pending">Open</span><span>{row.project.title}: {row.reason.slice(0, 120)}</span><Link href={`/admin/disputes/${row.id}`}>Open</Link></li>
             ))}
           </ul>
         )}

@@ -118,15 +118,6 @@ export default async function PlatformOverviewPage({
         <p><Link className="admin-action-button" href="/admin/listings">View all jobs and projects</Link></p>
       </header>
       <AdminFlash notice={notice} error={error} />
-      <DepartmentActions
-        department="human-resources"
-        employers={businesses.map((business) => ({
-          id: business.id,
-          name: business.name,
-          email: business.email,
-          companyName: business.employer?.companyName ?? business.name,
-        }))}
-      />
       <section className="x-surface admin-metrics" aria-label="Counts">
         <Link href="/admin/users"><span>Users</span><strong>{users.toLocaleString()}</strong></Link>
         <Link href="/admin/work"><span>Active projects</span><strong>{activeProjects.toLocaleString()}</strong><small>Accepted or in progress</small></Link>
@@ -137,13 +128,13 @@ export default async function PlatformOverviewPage({
       <section className="admin-panel" aria-label="Platform control">
         <h2>Control</h2>
         <div className="admin-control-grid">
-          <Link href="/admin/users"><strong>Accounts</strong><span>Open, suspend, or remove</span></Link>
+          <Link href="/admin/payments"><strong>Payments</strong><span>Every payment, freeze, and escrow</span></Link>
+          <Link href="/admin/payments?type=escrow"><strong>Escrow</strong><span>Hold or complete project pay</span></Link>
+          <Link href="/admin/users"><strong>Accounts</strong><span>Open, freeze, or remove</span></Link>
+          <Link href="/admin/disputes"><strong>Disputes</strong><span>Decide open cases</span></Link>
           <Link href="/admin/listings"><strong>Listings</strong><span>Edit every job and project</span></Link>
           <Link href="/admin/work"><strong>Live work</strong><span>Close a project or release pay</span></Link>
-          <Link href="/admin/payments?type=escrow"><strong>Escrow</strong><span>Hold, release, or refund project funds</span></Link>
-          <Link href="/admin/payments"><strong>Payments</strong><span>Review, resolve, or refund</span></Link>
           <Link href="/admin/mail"><strong>Mail</strong><span>Send email and create mailboxes</span></Link>
-          <Link href="/admin/disputes"><strong>Disputes</strong><span>Decide open cases</span></Link>
           <Link href="/admin/portfolio"><strong>Outcome cards</strong><span>Edit or revoke a card</span></Link>
           <Link href="/admin/settings"><strong>Fees and site</strong><span>Prices, homepage, and flags</span></Link>
           <Link href="/admin/departments"><strong>Departments</strong><span>Staff and their workspaces</span></Link>
@@ -151,6 +142,15 @@ export default async function PlatformOverviewPage({
           <Link href="/admin/records"><strong>Records</strong><span>Stored platform records</span></Link>
         </div>
       </section>
+      <DepartmentActions
+        department="human-resources"
+        employers={businesses.map((business) => ({
+          id: business.id,
+          name: business.name,
+          email: business.email,
+          companyName: business.employer?.companyName ?? business.name,
+        }))}
+      />
       <section className="admin-panel" aria-label="Happening now">
         <h2>Happening now</h2>
         <div className="admin-live">

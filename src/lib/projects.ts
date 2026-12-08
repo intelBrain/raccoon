@@ -16,6 +16,7 @@ import { openSuccessFee } from "@/lib/success-fee";
 import { saveEscrowDestination } from "./escrow-accounts";
 import { openRailFeeConnection } from "./connections";
 import { destinationLabel, ESCROW_RAILS, escrowRailLabel, isEscrowRail, readEscrowMoney, type EscrowDestination } from "./escrow-rails";
+import { FUNDS_FROZEN_MESSAGE, fundsAreFrozen } from "./funds-freeze";
 import {
   asEscrowStatus,
   asProjectStatus,
@@ -264,6 +265,8 @@ export async function recordProjectEscrowSend(actor: Actor, slug: string, destin
   if (actor.role !== "employer" || project.employerId !== actor.id) {
     throw new ProjectError("Only the business that posted this project can pay.", 403);
   }
+  const payer = await prisma.user.findUnique({ where: { id: actor.id }, select: { attributes: true } });
+  if (fundsAreFrozen(payer?.attributes)) throw new ProjectError(FUNDS_FROZEN_MESSAGE, 403);
   if (!project.escrow || !project.acceptedSeekerId) throw new ProjectError("Accept a talent before paying.", 409);
   if (project.status === "cancelled") throw new ProjectError("This project was cancelled. Pay was not released.", 409);
   if (project.status === "completed" || project.escrow.status === "released") {
@@ -319,6 +322,8 @@ export async function beginProjectPayment(actor: Actor, slug: string): Promise<P
   if (actor.role !== "employer" || project.employerId !== actor.id) {
     throw new ProjectError("Only the business that posted this project can pay.", 403);
   }
+  const payer = await prisma.user.findUnique({ where: { id: actor.id }, select: { attributes: true } });
+  if (fundsAreFrozen(payer?.attributes)) throw new ProjectError(FUNDS_FROZEN_MESSAGE, 403);
   if (!project.escrow || !project.acceptedSeekerId) throw new ProjectError("Accept a talent before paying.", 409);
   if (project.status === "cancelled") throw new ProjectError("This project was cancelled. Pay was not released.", 409);
   if (project.status === "completed" || project.escrow.status === "released") {

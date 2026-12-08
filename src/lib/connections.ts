@@ -13,6 +13,7 @@ import { getDirectConnectBaseFee } from "@/lib/direct-connect-fee";
 import { completeSuccessFeePayment, failSuccessFeePayment } from "@/lib/success-fee";
 import { saveEscrowDestination } from "./escrow-accounts";
 import { destinationLabel, isEscrowRail, type EscrowDestination } from "./escrow-rails";
+import { FUNDS_FROZEN_MESSAGE, fundsAreFrozen } from "./funds-freeze";
 import { mpesaCharge, mpesaSendMoneyNumber, normalizeMpesaReceipt } from "@/lib/payments/mpesa";
 import { initializePaystack, paystackAmount } from "@/lib/payments/paystack";
 import type { MpesaWebhookEvent } from "@/lib/payments/mpesa-webhook";
@@ -59,6 +60,9 @@ export async function openRailFeeConnection(input: {
   destination: EscrowDestination;
   title: string;
 }) {
+  const payer = await prisma.user.findUnique({ where: { id: input.seekerId }, select: { attributes: true, status: true } });
+  if (!payer || payer.status !== "active") throw new Error("An active talent account is required to connect.");
+  if (fundsAreFrozen(payer.attributes)) throw new Error(FUNDS_FROZEN_MESSAGE);
   await saveEscrowDestination(input.seekerId, "send", input.destination);
   const connection = await prisma.connection.create({
     data: {
@@ -118,6 +122,7 @@ export async function createDirectConnect(input: {
   if (!seeker || seeker.deletedAt || seeker.status !== "active" || seeker.role !== "seeker") {
     throw new Error("An active talent account is required to connect.");
   }
+  if (fundsAreFrozen(seeker.attributes)) throw new Error(FUNDS_FROZEN_MESSAGE);
   const quote = applicationBaseQuote(baseFeeMinor, job.currency);
   if (!quote) throw new Error("This Direct Connect fee cannot be collected.");
   const existingConnection = await prisma.connection.findFirst({

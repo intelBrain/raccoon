@@ -1,6 +1,9 @@
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/auth";
-import { AdminControlError, markMoneyResolved, resolveStoredDispute } from "@/lib/admin-actions";
+import { AdminControlError, markMoneyResolved, releaseEscrowByAdmin, resolveStoredDispute } from "@/lib/admin-actions";
+import { fundsAreFrozen, withFundsFrozen } from "@/lib/funds-freeze";
+import { notify } from "@/lib/notify";
+import { confirmEscrowRailPayment, ProjectError } from "@/lib/projects";
 import type { DisputeResolutionKind } from "@/lib/admin-control";
 import { cleanReason } from "@/lib/ops-board";
 
@@ -166,4 +169,93 @@ export async function recordDataRequest(actorId: string, userId: string, kind: s
   if (!account) throw new OpsError("User account not found.");
   await audit("legal.data_request", "User", account.id, actorId, { kind, status, email: account.email, reason });
   return status === "open" ? "The data request is recorded as open." : "The data request is recorded as closed.";
+}
+
+async function findMoneyAccount(rawId: string, actorId: string) {
+  const key = rawId.trim().slice(0, 120);
+  if (!key) throw new OpsError("Enter the user id or email.");
+  if (key === actorId) throw new OpsError("You cannot freeze your own account.");
+  const account = await prisma.user.findFirst({
+    where: {
+      deletedAt: null,
+      role: { in: ["seeker", "employer"] },
+      OR: [{ id: key }, { email: key.toLowerCase() }],
+    },
+    select: { id: true, email: true, name: true, status: true, attributes: true, role: true },
+  });
+  if (!account) throw new OpsError("Talent or business account not found.");
+  if (account.id === actorId) throw new OpsError("You cannot freeze your own account.");
+  return account;
+}
+
+export async function freezeMisbehavingAccount(actorId: string, userId: string, rawReason: unknown) {
+  const reason = reasonOf(rawReason);
+  const account = await findMoneyAccount(userId, actorId);
+  if (account.status === "suspended" || account.status === "blocked") throw new OpsError("This account is already frozen.");
+  await prisma.$transaction(async (tx) => {
+    await tx.user.update({ where: { id: account.id }, data: { status: "suspended" } });
+    await tx.session.deleteMany({ where: { userId: account.id } });
+    await tx.auditLog.create({
+      data: {
+        action: "oversight.account.freeze",
+        entity: "User",
+        entityId: account.id,
+        userId: actorId,
+        metadata: JSON.stringify({ reason, previousStatus: account.status }),
+      },
+    });
+  });
+  await notify(account.id, "Account frozen", "Your account is frozen. You cannot sign in until the platform restores it.", "in-app", true);
+  return `${account.email} is frozen and signed out.`;
+}
+
+export async function restoreMisbehavingAccount(actorId: string, userId: string, rawReason: unknown) {
+  const reason = reasonOf(rawReason);
+  const account = await findMoneyAccount(userId, actorId);
+  if (account.status === "active") throw new OpsError("This account is already active.");
+  await prisma.user.update({ where: { id: account.id }, data: { status: "active" } });
+  await audit("oversight.account.restore", "User", account.id, actorId, { reason, previousStatus: account.status });
+  await notify(account.id, "Account restored", "Your account can sign in again.", "in-app", true);
+  return `${account.email} can sign in again.`;
+}
+
+export async function setFundsFrozen(actorId: string, userId: string, frozen: boolean, rawReason: unknown) {
+  const reason = reasonOf(rawReason);
+  const account = await findMoneyAccount(userId, actorId);
+  if (fundsAreFrozen(account.attributes) === frozen) {
+    throw new OpsError(frozen ? "These funds are already frozen." : "These funds are not frozen.");
+  }
+  await prisma.user.update({
+    where: { id: account.id },
+    data: { attributes: withFundsFrozen(account.attributes, frozen) },
+  });
+  await audit(frozen ? "oversight.funds.freeze" : "oversight.funds.thaw", "User", account.id, actorId, { reason });
+  await notify(
+    account.id,
+    frozen ? "Funds frozen" : "Funds unfrozen",
+    frozen
+      ? "Your funds are frozen. You cannot send money until the platform unfreezes them."
+      : "Your funds can move again.",
+    "in-app",
+    true,
+  );
+  return frozen ? `Funds for ${account.email} are frozen.` : `Funds for ${account.email} can move again.`;
+}
+
+export async function completeEscrowPayment(actorId: string, escrowId: string) {
+  try {
+    return await releaseEscrowByAdmin(actorId, escrowId);
+  } catch (error) {
+    if (error instanceof AdminControlError) throw new OpsError(error.message);
+    throw error;
+  }
+}
+
+export async function confirmIncomingEscrow(actorId: string, escrowId: string) {
+  try {
+    return await confirmEscrowRailPayment(actorId, escrowId);
+  } catch (error) {
+    if (error instanceof ProjectError) throw new OpsError(error.message);
+    throw error;
+  }
 }

@@ -6164,6 +6164,7 @@ button.x-metric:focus-visible {
 .x-grid {
   stroke: var(--x-line);
   stroke-width: 1;
+  stroke-dasharray: 2 3;
 }
 
 .x-axis {

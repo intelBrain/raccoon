@@ -1,4 +1,5 @@
 import "server-only";
+import { fundsAreFrozen } from "./funds-freeze";
 import type { Prisma } from "@prisma/client";
 import {
   ADMIN_RELEASE_LABEL,
@@ -208,6 +209,13 @@ export async function releaseEscrowByAdmin(actorId: string, escrowId: string) {
   }
   const seekerId = project.acceptedSeekerId;
   if (!seekerId) throw new AdminControlError("This project has no talent on the escrow.");
+  const [talent, business] = await Promise.all([
+    prisma.user.findUnique({ where: { id: seekerId }, select: { attributes: true } }),
+    prisma.user.findUnique({ where: { id: project.employerId }, select: { attributes: true } }),
+  ]);
+  if (fundsAreFrozen(talent?.attributes) || fundsAreFrozen(business?.attributes)) {
+    throw new AdminControlError("Funds on this escrow are frozen. Unfreeze the business and the talent before completing the payment.");
+  }
   const now = new Date();
   await prisma.$transaction(async (tx) => {
     const escrowUpdated = await tx.projectEscrow.updateMany({

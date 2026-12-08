@@ -5,7 +5,7 @@ import { chartIndex, dayDelta, periodDelta, type XBreakdownRow, type XMetric } f
 
 type Panel = { title: string; rows: XBreakdownRow[] };
 
-const CHART = { width: 640, height: 188, padL: 36, padR: 8, padT: 12, padB: 28 };
+const CHART = { width: 640, height: 220, padL: 52, padR: 18, padT: 18, padB: 36 };
 
 export function XAnalytics({
   title = "Analytics",
@@ -25,7 +25,7 @@ export function XAnalytics({
   const seriesMetrics = metrics.filter((metric) => metric.series && metric.series.length === points.length);
   const [selectedId, setSelectedId] = useState(seriesMetrics[0]?.id ?? "");
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
-  const [shape, setShape] = useState<"bar" | "line">("bar");
+  const [shape, setShape] = useState<"bar" | "line">("line");
   const selected = seriesMetrics.find((metric) => metric.id === selectedId) ?? seriesMetrics[0];
   const series = selected?.series ?? [];
   const total = series.reduce((sum, count) => sum + count, 0);
@@ -39,11 +39,11 @@ export function XAnalytics({
         <div className="x-analytics-tools">
           <p>{scrubbing ? points[activeIndex] : rangeLabel}</p>
           <div className="x-chart-switch" role="group" aria-label="Chart type">
-            <button type="button" aria-pressed={shape === "bar"} aria-label="Bar chart" onClick={() => setShape("bar")}>
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13V8h3v5H2Zm4.5 0V3h3v10h-3ZM11 13V6h3v7h-3Z" /></svg>
-            </button>
             <button type="button" aria-pressed={shape === "line"} aria-label="Line chart" onClick={() => setShape("line")}>
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 11.5 6 7l3 2.5L14 4" /></svg>
+            </button>
+            <button type="button" aria-pressed={shape === "bar"} aria-label="Bar chart" onClick={() => setShape("bar")}>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13V8h3v5H2Zm4.5 0V3h3v10h-3ZM11 13V6h3v7h-3Z" /></svg>
             </button>
           </div>
         </div>
@@ -202,6 +202,8 @@ function InteractiveChart({
           <line className="x-axis-line" x1={CHART.padL} y1={CHART.padT + innerH} x2={CHART.width - CHART.padR} y2={CHART.padT + innerH} />
           <polygon className="x-axis-arrow" points={`${CHART.padL - 4},${CHART.padT + 7} ${CHART.padL},${CHART.padT - 1} ${CHART.padL + 4},${CHART.padT + 7}`} />
           <polygon className="x-axis-arrow" points={`${CHART.width - CHART.padR - 7},${CHART.padT + innerH - 4} ${CHART.width - CHART.padR + 1},${CHART.padT + innerH} ${CHART.width - CHART.padR - 7},${CHART.padT + innerH + 4}`} />
+          <text className="x-axis" transform={`rotate(-90 14 ${CHART.padT + innerH / 2})`} x={14} y={CHART.padT + innerH / 2} textAnchor="middle">Value</text>
+          <text className="x-axis" x={CHART.width - 4} y={CHART.height - 8} textAnchor="end">Day</text>
           {[...new Set(max <= 2 ? [max, 0] : [max, Math.round(max / 2), 0])].map((tick) => {
             const y = CHART.padT + innerH - (tick / max) * innerH;
             return (
@@ -218,12 +220,14 @@ function InteractiveChart({
             const x = CHART.padL + index * slot + (slot - barW) / 2;
             const showLabel = index === 0 || index === series.length - 1 || index === Math.round((series.length - 1) / 2) || index === active;
             const dim = active != null && index !== active;
+            const pointX = CHART.padL + index * slot + slot / 2;
             return (
               <g key={`${points[index]}-${index}`}>
+                <line className="x-grid" x1={pointX} y1={CHART.padT} x2={pointX} y2={CHART.padT + innerH} />
                 {shape === "bar" && count > 0 ? (
                   <rect className={`x-bar${dim ? " is-dim" : ""}${index === active ? " is-on" : ""}`} x={x} y={CHART.padT + innerH - Math.max(barH, 2)} width={barW} height={Math.max(barH, 2)} rx={Math.min(3, barW / 2)} />
                 ) : null}
-                {showLabel ? <text x={CHART.padL + index * slot + slot / 2} y={180} textAnchor="middle" className="x-axis">{points[index]}</text> : null}
+                {showLabel ? <text x={pointX} y={CHART.padT + innerH + 16} textAnchor="middle" className="x-axis">{points[index]}</text> : null}
               </g>
             );
           })}

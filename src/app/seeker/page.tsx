@@ -231,18 +231,16 @@ export default async function SeekerHome({
         <span><strong>{wallet?.balance ?? 0} {wallet?.currency ?? ""}</strong> wallet</span>
       </p>
       <nav className="dashboard-section-nav" aria-label="Work sections">
-        <Link href="#seeker-skills">Skills</Link>
-        <Link href="#seeker-analytics">Analytics</Link>
-        <Link href="#seeker-projects">Portfolio</Link>
-        <Link href="#seeker-profile-checklist">Checklist</Link>
-        <Link href="#seeker-saved-roles">Saved roles</Link>
-        <Link href="#seeker-alerts">Alerts</Link>
-        <Link href="#seeker-fees">Fees</Link>
-        <Link href="#seeker-letters">Letters</Link>
+        <Link href="#seeker-escrow">Fees</Link>
         <Link href="#seeker-applications">Applications</Link>
+        <Link href="#seeker-projects">Projects</Link>
         <Link href="#seeker-connections">Direct Connect</Link>
+        <Link href="#seeker-skills">Skills</Link>
+        <Link href="#seeker-fees">Fee history</Link>
+        <Link href="#seeker-letters">Letters</Link>
         <Link href="#seeker-cv">CV</Link>
         <Link href="#seeker-profile">Profile</Link>
+        <Link href="#seeker-analytics">Analytics</Link>
         <Link href="#seeker-inbox">Inbox</Link>
         {user.role === "seeker" ? <a download href="/api/reports/seeker?format=xlsx">Excel</a> : null}
         {user.role === "seeker" ? <a download href="/api/reports/seeker?format=pdf">PDF</a> : null}
@@ -317,24 +315,6 @@ export default async function SeekerHome({
       {query.money === "saved" ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Escrow account saved.</p> : null}
       {query.money && query.money !== "saved" ? <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{query.money.slice(0, 180)}</p> : null}
       {query.error ? <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{query.error.slice(0, 180)}</p> : null}
-      <section id="seeker-analytics" className="dashboard-group dashboard-analytics" aria-labelledby="seeker-analytics-title">
-        <h2 id="seeker-analytics-title" className="dashboard-group-title">Analytics</h2>
-        <XAnalytics
-          chartId="seeker-analytics-chart"
-          title="Your last 14 days"
-          points={talentActivity.points}
-          metrics={[
-            ...talentActivity.metrics,
-            { id: "profile", label: "Profile", value: user.seeker?.completeness ?? 0, display: `${user.seeker?.completeness ?? 0}%`, detail: "Profile completeness" },
-            { id: "fees", label: "Fees due", value: successFees.length, detail: "5% fees waiting for payment" },
-          ]}
-          panels={[
-            { title: "Applications", rows: breakdownRows(applications.map((item) => item.stage), [...APPLICATION_STAGES]) },
-            { title: "Projects", rows: breakdownRows(projectApplications.map((item) => item.project.status), ["open", "accepted", "in_progress", "completed", "cancelled"]) },
-            { title: "Direct Connect", rows: breakdownRows(connections.map((item) => item.status)) },
-          ]}
-        />
-      </section>
       <section id="seeker-projects" className="dashboard-group seeker-projects-lead" aria-labelledby="seeker-projects-title">
         <h2 id="seeker-projects-title" className="dashboard-group-title">Projects</h2>
         {nudge ? <p className="context-nudge"><Link className="quiet-link" href={nudge.href}>{nudge.text}</Link></p> : null}
@@ -666,6 +646,24 @@ export default async function SeekerHome({
       </Card>
       </section>
       <section className="dashboard-group" aria-labelledby="seeker-documents-title">
+      <section id="seeker-analytics" className="dashboard-group dashboard-analytics" aria-labelledby="seeker-analytics-title">
+        <h2 id="seeker-analytics-title" className="dashboard-group-title">Analytics</h2>
+        <XAnalytics
+          chartId="seeker-analytics-chart"
+          title="Your last 14 days"
+          points={talentActivity.points}
+          metrics={[
+            ...talentActivity.metrics,
+            { id: "profile", label: "Profile", value: user.seeker?.completeness ?? 0, display: `${user.seeker?.completeness ?? 0}%`, detail: "Profile completeness" },
+            { id: "fees", label: "Fees due", value: successFees.length, detail: "5% fees waiting for payment" },
+          ]}
+          panels={[
+            { title: "Applications", rows: breakdownRows(applications.map((item) => item.stage), [...APPLICATION_STAGES]) },
+            { title: "Projects", rows: breakdownRows(projectApplications.map((item) => item.project.status), ["open", "accepted", "in_progress", "completed", "cancelled"]) },
+            { title: "Direct Connect", rows: breakdownRows(connections.map((item) => item.status)) },
+          ]}
+        />
+      </section>
       <h2 id="seeker-documents-title" className="dashboard-group-title">Documents</h2>
       <Card id="seeker-cv" className="workspace-panel">
         <div className="flex flex-wrap items-start justify-between gap-3">

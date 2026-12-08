@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AdminEmpty, AdminFlash, AdminPager, AdminTable, StatusPill } from "@/components/admin-ui";
+import { MoneyDesk } from "@/components/money-desk";
 import { OpsConfirm, OpsMetrics, OpsShell } from "@/components/ops-shell";
 import { oneParam, pageWindow, parsePage, safeFlash } from "@/lib/admin-control";
 import { prisma } from "@/lib/db";
@@ -90,9 +91,10 @@ export async function FinanceDashboard({
       preserve={{ status, currency, kind, range }}
       placeholder="Name, email, id, or reference"
       sections={[
+        { href: "#money-desk", label: "Payments" },
         { href: "#finance-summary", label: "Summary" },
         { href: "#finance-transactions", label: "Transactions" },
-        { href: "#finance-escrow", label: "Escrow and payouts" },
+        { href: "#finance-escrow", label: "Escrow" },
         { href: "#finance-alerts", label: "Alerts" },
       ]}
     >
@@ -107,6 +109,7 @@ export async function FinanceDashboard({
             : "This closes the payment alert. The payment status and amount stay the same, and the provider is not contacted."}
         />
       ) : null}
+      <MoneyDesk action="/api/admin/departments/finance/ops" pagePath={PATH} query={query} />
       <section id="finance-summary" className="ops-section">
         <div className="ops-section-head">
           <h1>Finance</h1>

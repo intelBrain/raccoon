@@ -135,11 +135,11 @@ export default async function EmployerHome({
         <span><strong>{totalViews.toLocaleString()}</strong> job views</span>
       </p>
       <nav className="dashboard-section-nav" aria-label="Business sections">
-        <Link href="#employer-analytics">Analytics</Link>
         <Link href="#employer-projects">Projects</Link>
         <Link href="#applicant-pipeline">Applicants</Link>
         <Link href="#post-job">Post a job</Link>
         <Link href="#employer-performance">Roles</Link>
+        <Link href="#employer-analytics">Analytics</Link>
         {user.role === "employer" ? <a download href="/api/reports/employer?format=xlsx">Excel</a> : null}
         {user.role === "employer" ? <a download href="/api/reports/employer?format=pdf">PDF</a> : null}
       </nav>
@@ -162,24 +162,6 @@ export default async function EmployerHome({
       {query.task ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Recruitment step updated successfully.</p> : null}
       {query.job === "posted" ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Your job is live and accepting applications.</p> : null}
       {query.jobsImported ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{query.jobsImported} jobs imported and published.</p> : null}
-      <section id="employer-analytics" className="dashboard-group dashboard-analytics" aria-labelledby="employer-analytics-title">
-        <h2 id="employer-analytics-title" className="dashboard-group-title">Analytics</h2>
-        <XAnalytics
-          chartId="employer-analytics-chart"
-          title="Hiring, last 14 days"
-          points={businessActivity.points}
-          metrics={[
-            ...businessActivity.metrics,
-            { id: "views", label: "Role views", value: totalViews, detail: "All-time views on your roles" },
-            { id: "live", label: "Live roles", value: liveJobs, detail: "Roles currently open" },
-          ]}
-          panels={[
-            { title: "Pipeline", rows: breakdownRows(applications.map((item) => item.stage), [...APPLICATION_STAGES]) },
-            { title: "Projects", rows: breakdownRows(employerProjects.map((item) => item.status), ["open", "accepted", "in_progress", "completed", "cancelled"]) },
-            { title: "Roles", rows: breakdownRows(jobs.map((item) => item.status), ["open", "closed", "draft"]) },
-          ]}
-        />
-      </section>
       {user.role === "employer" ? (
         <section className="dashboard-group" aria-labelledby="employer-company-title">
           <h2 id="employer-company-title" className="dashboard-group-title">Company</h2>
@@ -239,6 +221,24 @@ export default async function EmployerHome({
         </Card>
       </section>
       <section className="dashboard-group" aria-labelledby="employer-roles-title">
+      <section id="employer-analytics" className="dashboard-group dashboard-analytics" aria-labelledby="employer-analytics-title">
+        <h2 id="employer-analytics-title" className="dashboard-group-title">Analytics</h2>
+        <XAnalytics
+          chartId="employer-analytics-chart"
+          title="Hiring, last 14 days"
+          points={businessActivity.points}
+          metrics={[
+            ...businessActivity.metrics,
+            { id: "views", label: "Role views", value: totalViews, detail: "All-time views on your roles" },
+            { id: "live", label: "Live roles", value: liveJobs, detail: "Roles currently open" },
+          ]}
+          panels={[
+            { title: "Pipeline", rows: breakdownRows(applications.map((item) => item.stage), [...APPLICATION_STAGES]) },
+            { title: "Projects", rows: breakdownRows(employerProjects.map((item) => item.status), ["open", "accepted", "in_progress", "completed", "cancelled"]) },
+            { title: "Roles", rows: breakdownRows(jobs.map((item) => item.status), ["open", "closed", "draft"]) },
+          ]}
+        />
+      </section>
       <h2 id="employer-roles-title" className="dashboard-group-title">Roles</h2>
       <Card id="employer-performance" className="workspace-panel">
         <div className="flex flex-wrap items-end justify-between gap-3">

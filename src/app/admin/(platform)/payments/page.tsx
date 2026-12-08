@@ -5,6 +5,7 @@ import { ADMIN_PAGE_SIZE, addRevenue, adminHref, adminMoneyLabel, endOfFilterDat
 import { getPayoutCurrencies } from "@/lib/admin-actions";
 import { prisma } from "@/lib/db";
 import { formatProjectMoney } from "@/lib/project-loop";
+import { MoneyDesk } from "@/components/money-desk";
 import { destinationLabel, ESCROW_RAILS, escrowRailLabel, isEscrowRail, readEscrowMoney, type EscrowDestination } from "@/lib/escrow-rails";
 import { parseJson } from "@/lib/json";
 
@@ -167,6 +168,7 @@ export default async function AdminPaymentsPage({
         <p>Direct Connect fees are confirmed here, then the talent releases them into the platform account. Project escrow is released to the talent after the work is delivered.</p>
       </header>
       <AdminFlash notice={safeFlash(oneParam(query.notice))} error={safeFlash(oneParam(query.error))} />
+      <MoneyDesk action="/api/admin/control" pagePath="/admin/payments" returnTo="/admin/payments" query={query} />
       <section className="admin-panel">
         <h2>Platform account</h2>
         <p className="admin-note">Direct Connect fees the talent has released. Project pay is not included.</p>

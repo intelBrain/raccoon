@@ -439,11 +439,10 @@ export default async function DepartmentDashboardPage({
       role={DEPARTMENT_NAMES[department]}
       name={user.name}
       sections={[
-        { href: "#department-metrics", label: "Overview" },
-        { href: "#department-analytics", label: "Analytics" },
-        { href: "#department-insights", label: "Insights" },
-        { href: "#department-inbox", label: "Inbox" },
         { href: "#department-records", label: "Workspace" },
+        { href: "#department-inbox", label: "Inbox" },
+        { href: "#department-metrics", label: "Analytics" },
+        { href: "#department-insights", label: "Insights" },
         ...(department === "human-resources" ? [{ href: "/admin/listings", label: "All postings" }, { href: "#post-work", label: "Post work" }, { href: "#raccoon-guide", label: "Guide" }] : []),
         { href: `/api/reports/${department}?format=xlsx`, label: "Excel", download: true },
         { href: `/api/reports/${department}?format=pdf`, label: "PDF", download: true },
@@ -454,6 +453,14 @@ export default async function DepartmentDashboardPage({
       {department === "human-resources" ? <p><Link className="admin-action-button" href="/admin/listings">View all jobs and projects</Link></p> : null}
       {actionResult.updated ? <p className="admin-notice is-ok" role="status">Department action completed.</p> : null}
       {actionResult.error ? <p className="admin-notice is-bad" role="alert">{actionResult.error}</p> : null}
+      <section id="department-records" className="dashboard-group" aria-label={`${DEPARTMENT_NAMES[department]} workspace tools`}>
+        <h2 className="dashboard-group-title">Workspace</h2>
+        {body}
+      </section>
+      <section id="department-inbox" className="dashboard-group" aria-label={`${DEPARTMENT_NAMES[department]} inbox`}>
+        <h2 className="dashboard-group-title">Inbox</h2>
+        <DepartmentInbox department={department} />
+      </section>
       <section id="department-metrics" aria-label={`${DEPARTMENT_NAMES[department]} analytics`} className="dashboard-group">
         <XAnalytics
           chartId="department-analytics"
@@ -465,14 +472,6 @@ export default async function DepartmentDashboardPage({
       <section id="department-insights" className="dashboard-group" aria-label="Department insights">
         <h2 className="dashboard-group-title">Insights</h2>
         <DepartmentAiInsight department={department} />
-      </section>
-      <section id="department-inbox" className="dashboard-group" aria-label={`${DEPARTMENT_NAMES[department]} inbox`}>
-        <h2 className="dashboard-group-title">Inbox</h2>
-        <DepartmentInbox department={department} />
-      </section>
-      <section id="department-records" className="dashboard-group" aria-label={`${DEPARTMENT_NAMES[department]} workspace tools`}>
-        <h2 className="dashboard-group-title">Workspace</h2>
-        {body}
       </section>
     </OpsShell>
   );

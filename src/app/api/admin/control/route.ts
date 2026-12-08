@@ -21,6 +21,7 @@ import type { DisputeResolutionKind, NotificationTemplateKey } from "@/lib/admin
 import type { Permission } from "@/lib/rbac";
 import { confirmDirectConnectFee } from "@/lib/direct-connect-escrow";
 import { confirmEscrowRailPayment } from "@/lib/projects";
+import { completeEscrowPayment, confirmIncomingEscrow, freezeMisbehavingAccount, restoreMisbehavingAccount, setFundsFrozen } from "@/lib/ops-actions";
 import { hasSameOrigin, redirectToPath } from "@/lib/request-origin";
 
 export const runtime = "nodejs";
@@ -29,7 +30,7 @@ export const dynamic = "force-dynamic";
 function permissionFor(action: string, resolution: string): Permission {
   if (action === "user-delete") return "users:delete";
   if (action === "refund") return "payments:refund";
-  if (action === "escrow-release" || action === "mark-resolved" || action === "connect-confirm" || action === "escrow-receive") return "platform:payments";
+  if (action === "escrow-release" || action === "mark-resolved" || action === "connect-confirm" || action === "escrow-receive" || action === "freeze-account" || action === "restore-account" || action === "freeze-funds" || action === "thaw-funds" || action === "complete-escrow" || action === "confirm-escrow") return "platform:payments";
   if (action === "dispute-resolve" && resolution === "refund") return "payments:refund";
   if (action === "dispute-resolve") return "platform:payments";
   if (action === "settings-commission") return "platform:fees";
@@ -72,6 +73,16 @@ export async function POST(request: NextRequest) {
       message = await confirmDirectConnectFee(admin.id, String(form.get("connectionId") || ""));
     } else if (action === "escrow-receive") {
       message = await confirmEscrowRailPayment(admin.id, String(form.get("escrowId") || ""));
+    } else if (action === "freeze-account") {
+      message = await freezeMisbehavingAccount(admin.id, String(form.get("userId") || ""), form.get("reason"));
+    } else if (action === "restore-account") {
+      message = await restoreMisbehavingAccount(admin.id, String(form.get("userId") || ""), form.get("reason"));
+    } else if (action === "freeze-funds" || action === "thaw-funds") {
+      message = await setFundsFrozen(admin.id, String(form.get("userId") || ""), action === "freeze-funds", form.get("reason"));
+    } else if (action === "complete-escrow") {
+      message = await completeEscrowPayment(admin.id, String(form.get("escrowId") || ""));
+    } else if (action === "confirm-escrow") {
+      message = await confirmIncomingEscrow(admin.id, String(form.get("escrowId") || ""));
     } else if (action === "refund") {
       message = await refundMoneyRecord(admin.id, String(form.get("kind") || ""), String(form.get("recordId") || ""));
     } else if (action === "mark-resolved") {

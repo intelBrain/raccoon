@@ -3,6 +3,7 @@ import { prisma } from "./db";
 import { nextFeeStatus } from "./direct-connect-escrow-policy";
 import { notify } from "./notify";
 import { refreshSeekerVerification } from "./verification";
+import { FUNDS_FROZEN_MESSAGE, fundsAreFrozen } from "./funds-freeze";
 
 export { FEE_WITH_PLATFORM, feeIsWithPlatform, nextFeeStatus } from "./direct-connect-escrow-policy";
 
@@ -39,6 +40,8 @@ export async function releaseDirectConnectFee(seekerId: string, connectionId: st
   if (!existing || existing.seekerId !== seekerId || nextFeeStatus(existing.status, "release") !== "held") {
     throw new Error("This fee is not ready to release.");
   }
+  const talent = await prisma.user.findUnique({ where: { id: seekerId }, select: { attributes: true } });
+  if (fundsAreFrozen(talent?.attributes)) throw new Error(FUNDS_FROZEN_MESSAGE);
   const updated = await prisma.connection.updateMany({
     where: { id: connectionId, seekerId, status: "awaiting_release" },
     data: { status: "held" },

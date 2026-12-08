@@ -29,6 +29,10 @@ test("department permissions are limited to the assigned department", () => {
   assert.equal(can("admin", "hr:people", { department: "it" }), false);
   assert.equal(can("admin", "legal:records", { department: "finance" }), false);
   assert.equal(can("admin", "finance:read"), true);
+  assert.equal(can("admin", "oversight:money", { department: "finance" }), true);
+  assert.equal(can("admin", "oversight:money", { department: "accounting" }), true);
+  assert.equal(can("admin", "oversight:money", { department: "human-resources" }), false);
+  assert.equal(can("admin", "oversight:money"), true);
 });
 
 test("department inbox access is limited to the matching department", () => {

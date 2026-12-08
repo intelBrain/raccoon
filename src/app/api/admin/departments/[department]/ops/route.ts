@@ -3,7 +3,7 @@ import { requireDepartmentPermission } from "@/lib/auth";
 import { isDepartmentId } from "@/lib/department-types";
 import { hasSameOrigin, redirectToPath } from "@/lib/request-origin";
 import { safeFlash } from "@/lib/admin-control";
-import { OpsError, adjustWallet, cancelProjectForLegal, issueInvoiceRecord, noteResolvedAlert, recordDataRequest, resolveLegalDispute, setPaymentFlag, suspendForLegal } from "@/lib/ops-actions";
+import { OpsError, adjustWallet, cancelProjectForLegal, completeEscrowPayment, confirmIncomingEscrow, freezeMisbehavingAccount, issueInvoiceRecord, noteResolvedAlert, recordDataRequest, resolveLegalDispute, restoreMisbehavingAccount, setFundsFrozen, setPaymentFlag, suspendForLegal } from "@/lib/ops-actions";
 
 function text(value: FormDataEntryValue | null) {
   return typeof value === "string" ? value.trim() : "";
@@ -43,6 +43,31 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (department === "accounting" && action === "flag") {
       const actor = await requireDepartmentPermission("finance:accounts", department);
       const notice = await setPaymentFlag(actor.id, text(form.get("userId")), text(form.get("paymentId")), text(form.get("flagged")) === "1", form.get("reason"));
+      return back(department, undefined, notice);
+    }
+    if ((department === "finance" || department === "accounting") && action === "freeze-account") {
+      const actor = await requireDepartmentPermission("oversight:money", department);
+      const notice = await freezeMisbehavingAccount(actor.id, text(form.get("userId")), form.get("reason"));
+      return back(department, undefined, notice);
+    }
+    if ((department === "finance" || department === "accounting") && action === "restore-account") {
+      const actor = await requireDepartmentPermission("oversight:money", department);
+      const notice = await restoreMisbehavingAccount(actor.id, text(form.get("userId")), form.get("reason"));
+      return back(department, undefined, notice);
+    }
+    if ((department === "finance" || department === "accounting") && (action === "freeze-funds" || action === "thaw-funds")) {
+      const actor = await requireDepartmentPermission("oversight:money", department);
+      const notice = await setFundsFrozen(actor.id, text(form.get("userId")), action === "freeze-funds", form.get("reason"));
+      return back(department, undefined, notice);
+    }
+    if ((department === "finance" || department === "accounting") && action === "complete-escrow") {
+      const actor = await requireDepartmentPermission("oversight:money", department);
+      const notice = await completeEscrowPayment(actor.id, text(form.get("escrowId")));
+      return back(department, undefined, notice);
+    }
+    if ((department === "finance" || department === "accounting") && action === "confirm-escrow") {
+      const actor = await requireDepartmentPermission("oversight:money", department);
+      const notice = await confirmIncomingEscrow(actor.id, text(form.get("escrowId")));
       return back(department, undefined, notice);
     }
     if (department === "legal" && action === "resolve-dispute") {

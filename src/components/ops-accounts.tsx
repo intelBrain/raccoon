@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AdminEmpty, AdminFlash, AdminTable, StatusPill } from "@/components/admin-ui";
+import { MoneyDesk } from "@/components/money-desk";
 import { OpsConfirm, OpsShell } from "@/components/ops-shell";
 import { oneParam, safeFlash } from "@/lib/admin-control";
 import { prisma } from "@/lib/db";
@@ -66,7 +67,8 @@ export async function AccountsDashboard({
       preserve={{ range }}
       placeholder="Search a user by name, email, or id"
       sections={[
-        { href: "#accounts-search", label: "Search" },
+        { href: "#money-desk", label: "Payments" },
+        { href: "#accounts-search", label: "Accounts" },
         { href: "#accounts-detail", label: "Account" },
         { href: "#accounts-flagged", label: "Flagged" },
         { href: "#accounts-invoices", label: "Invoices" },
@@ -97,6 +99,7 @@ export async function AccountsDashboard({
           consequence="This changes only the billing review flag. The payment status and amount stay the same."
         />
       ) : null}
+      <MoneyDesk action="/api/admin/departments/accounting/ops" pagePath={PATH} query={query} />
       <section id="accounts-search" className="ops-section">
         <div className="ops-section-head">
           <h1>Accounts</h1>

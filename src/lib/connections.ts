@@ -181,7 +181,7 @@ export async function createDirectConnect(input: {
       throw new Error("A payment for this job is already pending. Please wait for it to complete.");
     }
   }
-  if (isEscrowRail(input.method)) {
+  if (isEscrowRail(input.method) && (input.method !== "mpesa" || input.destination)) {
     if (!input.destination || input.destination.rail !== input.method) {
       throw new Error("Choose Skrill, PayPal, M-Pesa, or a bank account.");
     }

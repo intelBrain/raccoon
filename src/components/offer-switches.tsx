@@ -41,7 +41,6 @@ export function OfferSwitches({ initial }: { initial: Array<{ id: OfferId; title
   return (
     <Card id="offers">
       <h2 className="font-semibold">Offer cards</h2>
-      <p className="mt-1 text-sm text-slate-500">Turn the homepage offer cards on or off. The platform admin edits the words, prices, and end dates.</p>
       <ul className="mt-4 grid gap-3">
         {offers.map((offer) => (
           <li key={offer.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 px-3 py-2">

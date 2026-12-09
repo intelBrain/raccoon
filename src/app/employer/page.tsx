@@ -151,7 +151,7 @@ export default async function EmployerHome({
       {user.role === "employer" ? <EscrowMoneyAccounts {...readEscrowMoney(user.attributes)} /> : null}
       <EscrowBoard
         title="Work escrow"
-        note="Work pay stays here until the talent delivers and the payment is released to them. Direct Connect fees are a separate hold in the platform account."
+        note="Work pay stays here until you release it. Direct Connect fees are held separately."
         rows={employerProjects.flatMap((project) => project.escrow ? [{
           id: project.id,
           label: project.title,
@@ -171,8 +171,7 @@ export default async function EmployerHome({
           <h2 id="employer-company-title" className="dashboard-group-title">Company</h2>
           <KycDocumentPanel role="employer" documents={kycDocuments} error={query.kycError} uploaded={query.kyc === "uploaded"} />
           <Card className="workspace-panel">
-            <h2 className="text-lg font-semibold">Email for external use</h2>
-            <p className="mt-1 text-sm text-slate-500">A Raccoon address for documents, and a one-time code for any email you need to verify.</p>
+            <h2 className="text-lg font-semibold">Email</h2>
             <div className="mt-4"><BusinessEmailPanel mailbox={mailbox?.address ?? null} inboundConfigured={(process.env.INBOUND_EMAIL_SECRET || "").length >= 32} /></div>
           </Card>
         </section>
@@ -295,7 +294,6 @@ export default async function EmployerHome({
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="workspace-panel">
           <h2 id="post-job" className="text-lg font-semibold">Post a job</h2>
-          <p className="mt-1 text-sm text-slate-500">New roles publish immediately in the salary currency you select.</p>
           <form className="mt-4 space-y-4" action="/api/jobs/form" method="post">
             <fieldset className="dashboard-form-section grid gap-3 md:grid-cols-2">
               <legend>Role basics</legend>

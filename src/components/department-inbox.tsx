@@ -73,14 +73,13 @@ export function DepartmentInbox({ department }: { department: DepartmentId }) {
     <Card>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="font-semibold">Department inbox</h2>
-          <p className="mt-1 text-sm text-slate-500">Inbound messages addressed to this department. The newest 100 are shown.</p>
+          <h2 className="font-semibold">Inbox</h2>
         </div>
         <button type="button" className="admin-action-button" onClick={() => void loadMessages()}>Refresh</button>
       </div>
       {error ? <p className="mt-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800" role="alert">{error}</p> : null}
       {loading ? <p className="py-6 text-sm text-slate-500" role="status">Loading inbox…</p> : null}
-      {!loading && messages.length === 0 ? <p className="py-6 text-sm text-slate-500">No messages have arrived yet.</p> : null}
+      {!loading && messages.length === 0 ? <p className="py-6 text-sm text-slate-500">No messages.</p> : null}
       <div className="mt-4 space-y-3">
         {messages.map((message) => (
           <article key={message.id} className={`rounded-xl border p-4 ${message.readAt ? "border-slate-200/70" : "border-sky-200 bg-sky-50/60"}`}>

@@ -264,7 +264,7 @@ export default async function SeekerHome({
       </section>
       <EscrowBoard
         title="Work escrow"
-        note="Project pay from a business stays held until you deliver the work. A Direct Connect fee reaches the platform account only after you release it."
+        note="Project pay stays held until you deliver. Release a Direct Connect fee into the platform account when it clears."
         rows={projectApplications.flatMap((application) => application.project.escrow ? [{
           id: application.project.id,
           label: application.project.title,
@@ -343,7 +343,6 @@ export default async function SeekerHome({
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-lg font-semibold">Verified portfolio</h2>
-              <p className="mt-1 text-sm text-slate-500">Employers see these cards when they review applicants.</p>
             </div>
             {publicProjects.length > 0 ? <Link href="/projects" className="quiet-link text-sm">Browse projects</Link> : null}
           </div>
@@ -557,7 +556,6 @@ export default async function SeekerHome({
         </Card>
         <Card id="seeker-saved-roles" className="workspace-panel">
           <h2 className="text-lg font-semibold">Saved roles</h2>
-          <p className="mt-1 text-sm text-slate-500">Roles you want to come back to.</p>
           {savedRoles.length ? (
             <ul className="mt-3 space-y-2 text-sm">
               {savedRoles.map((item) => (
@@ -604,7 +602,6 @@ export default async function SeekerHome({
         </Card>
         <Card id="seeker-saved-businesses" className="workspace-panel">
           <h2 className="text-lg font-semibold">Saved businesses</h2>
-          <p className="mt-1 text-sm text-slate-500">Businesses you shortlisted.</p>
           {savedBusinesses.length ? (
             <ul className="mt-3 space-y-2 text-sm">
               {savedBusinesses.map((item) => (
@@ -642,7 +639,6 @@ export default async function SeekerHome({
       </div>
       <Card id="seeker-next-steps" className="workspace-panel">
         <h2 className="text-lg font-semibold">Interviews, assessments, and onboarding</h2>
-        <p className="mt-1 text-sm text-slate-500">Review files, submit assessments, and complete sign-offs.</p>
         <SeekerRecruitmentTasks tasks={recruitmentTasks} />
       </Card>
       </section>

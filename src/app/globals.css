@@ -5801,9 +5801,9 @@ a.scan-row:focus-visible .scan-row-title {
 }
 
 .home-feedback .running-cards {
-  width: 100vw;
-  max-width: 100vw;
-  margin-left: calc(50% - 50vw);
+  width: 100%;
+  max-width: 100%;
+  margin-inline: 0;
 }
 
 .hero-on-photo .button-primary,
@@ -7358,6 +7358,16 @@ body:has(.fl-app) > div:has(> .fl-app) {
   color: var(--muted, #64748b);
 }
 
+body > div.mx-auto {
+  padding-inline: 1rem;
+  box-sizing: border-box;
+}
+
+.header-shell,
+.footer-shell {
+  box-sizing: border-box;
+}
+
 body:has(.fl-app) .header-shell,
 body:has(.fl-app) .footer-shell,
 body:has(.admin-shell) .header-shell,
@@ -7366,10 +7376,34 @@ body:has(.seeker-workspace) .header-shell,
 body:has(.seeker-workspace) .footer-shell,
 body:has(.employer-workspace) .header-shell,
 body:has(.employer-workspace) .footer-shell,
+body:has(.live-excel) .header-shell,
+body:has(.live-excel) .footer-shell,
 body:has(.admin-shell) > div:has(> .admin-shell),
 body:has(.seeker-workspace) > div:has(> .seeker-workspace),
-body:has(.employer-workspace) > div:has(> .employer-workspace) {
+body:has(.employer-workspace) > div:has(> .employer-workspace),
+body:has(.live-excel) > div:has(> .live-excel) {
   max-width: none;
+  padding-inline: 1rem;
+}
+
+.seeker-workspace,
+.employer-workspace,
+.admin-shell,
+.admin-dashboard,
+.live-excel,
+.scan-row,
+.job-preview,
+.workspace-panel,
+.surface-card {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.seeker-workspace .overflow-x-auto,
+.employer-workspace .overflow-x-auto,
+.admin-dashboard .overflow-x-auto,
+.admin-shell .overflow-x-auto {
+  max-width: 100%;
 }
 
 .pricing-page {

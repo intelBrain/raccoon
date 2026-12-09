@@ -24,7 +24,6 @@ export function AdminUserAccounts({ accounts }: { accounts: Account[] }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="font-semibold">User accounts</h2>
-          <p className="mt-1 text-sm text-slate-500">Manage job seekers and employer accounts.</p>
         </div>
         <button
           type="button"

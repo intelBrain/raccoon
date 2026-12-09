@@ -50,7 +50,6 @@ export function DepartmentActions({
     return (
       <section className="surface-card rounded-2xl p-5">
         <h2 className="font-semibold">Record legal work</h2>
-        <p className="mt-1 text-sm text-slate-500">Log policy formulation, compliance reviews, and other legal work. Entries are visible to Legal and platform administrators.</p>
         <form className="mt-5 grid gap-4 sm:grid-cols-2" onSubmit={submit}>
           <label className="text-sm"><span className="text-slate-500">Title</span><input name="title" required maxLength={200} className="theme-input mt-1 w-full rounded-xl border px-3 py-2" /></label>
           <label className="text-sm"><span className="text-slate-500">Category</span><select name="category" className="theme-input mt-1 w-full rounded-xl border px-3 py-2"><option value="compliance">Compliance</option><option value="policy">Policy formulation</option><option value="contract">Contract</option><option value="litigation">Litigation</option><option value="other">Other</option></select></label>

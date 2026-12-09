@@ -85,7 +85,7 @@ export async function SiteFooter() {
               ) : null;
             })}
             {Object.values(socialLinks).every((href) => !href) ? (
-              <p className="text-sm">Official social profiles will be listed here once configured.</p>
+              <p className="text-sm">Social profiles appear here.</p>
             ) : null}
           </nav>
         </section>

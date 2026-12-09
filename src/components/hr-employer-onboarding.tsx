@@ -120,9 +120,7 @@ export function HrEmployerOnboarding() {
     <section className="workspace-panel surface-card rounded-2xl p-5">
       <p className="eyebrow-label">ONBOARD A HIRING TEAM</p>
       <h2 className="mt-1 text-lg font-semibold">Create employer account</h2>
-      <p className="mt-1 text-sm text-slate-500">
-        Create the employer profile and login immediately. Choose a temporary password and share it separately; it is never emailed or shown again after account creation.
-      </p>
+      <p className="mt-1 text-sm text-slate-500">The temporary password is shown once. Share it yourself.</p>
       <form className="mt-5 grid gap-4 sm:grid-cols-2" onSubmit={createAccount}>
         <label className="text-sm">
           <span className="text-slate-500">Contact name</span>
@@ -158,12 +156,7 @@ export function HrEmployerOnboarding() {
         <summary className="cursor-pointer font-semibold">Use a self-service setup link instead</summary>
         <div className="mt-4">
       <h3 className="text-sm font-semibold">Invite an employer</h3>
-      <p className="mt-1 text-sm text-slate-500">
-        Create the employer and company profile. Share a one-time link; they set their own password before signing in. The link expires after 24 hours.
-      </p>
-      <p className="mt-2 text-sm text-slate-500">
-        Once the employer has completed setup, refresh this page to add them to the job-posting employer list.
-      </p>
+      <p className="mt-1 text-sm text-slate-500">They set their own password. The link expires in 24 hours.</p>
       <form className="mt-5 grid gap-4 sm:grid-cols-2" onSubmit={createInvite}>
         <label className="text-sm">
           <span className="text-slate-500">Contact name</span>

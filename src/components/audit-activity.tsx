@@ -32,8 +32,7 @@ export function AuditActivity({ rows }: { rows: AuditRow[] }) {
     <div>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="font-semibold">Recent audit activity</h2>
-          <p className="mt-1 text-sm text-slate-500">Sign-in, payments, verification, social changes, and in-app clicks. Passwords, PINs, and receipt codes are not stored in click traces.</p>
+          <h2 className="font-semibold">Audit</h2>
         </div>
         <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Audit filters">
           {FILTERS.map((item) => (

@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { randomToken } from "./crypto";
 import { prisma } from "./db";
+import { FUNDS_FROZEN_MESSAGE, fundsAreFrozen } from "./funds-freeze";
 import { parseJson } from "./json";
 import { successFeeQuote } from "./direct-connect-fee-policy";
 import { notify } from "./notify";
@@ -68,6 +69,9 @@ export async function beginSuccessFeeCheckout(userId: string, email: string, fee
   if (fee.status === "paid" || fee.payment?.status === "succeeded") {
     return { configured: true, authorizationUrl: null as string | null };
   }
+  const payer = await prisma.user.findUnique({ where: { id: userId }, select: { attributes: true, status: true } });
+  if (!payer || payer.status !== "active") throw new Error("An active talent account is required.");
+  if (fundsAreFrozen(payer.attributes)) throw new Error(FUNDS_FROZEN_MESSAGE);
   const secret = process.env.PAYSTACK_SECRET_KEY ?? "";
   if (!paystackIsConfigured(secret)) return { configured: false, authorizationUrl: null as string | null };
   const pendingUrl = fee.payment?.status === "pending"

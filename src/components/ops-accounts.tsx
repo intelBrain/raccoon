@@ -6,6 +6,8 @@ import { oneParam, safeFlash } from "@/lib/admin-control";
 import { prisma } from "@/lib/db";
 import { opsQuery, opsRange } from "@/lib/ops-board";
 import { formatProjectMoney } from "@/lib/project-loop";
+import { XAnalytics } from "@/components/x-analytics";
+import { dailyTrend, metricFromSeries, trendWindowStart } from "@/lib/x-analytics";
 
 const PATH = "/admin/departments/accounting";
 
@@ -51,6 +53,13 @@ export async function AccountsDashboard({
     orderBy: { createdAt: "desc" },
     take: 12,
   });
+  const trendStart = trendWindowStart(14);
+  const recentPayments = await prisma.payment.findMany({
+    where: { createdAt: { gte: trendStart } },
+    select: { createdAt: true, status: true, reviewStatus: true },
+  });
+  const paymentTrend = dailyTrend(recentPayments.map((row) => row.createdAt), 14);
+  const flaggedTrend = dailyTrend(recentPayments.filter((row) => row.status === "failed" || row.reviewStatus === "suspended").map((row) => row.createdAt), 14);
   const invoices = await prisma.auditLog.findMany({
     where: { action: "accounts.invoice.issued" },
     orderBy: { createdAt: "desc" },
@@ -68,6 +77,7 @@ export async function AccountsDashboard({
       placeholder="Search a user by name, email, or id"
       sections={[
         { href: "#money-desk", label: "Payments" },
+        { href: "#accounts-analytics", label: "Analytics" },
         { href: "#accounts-search", label: "Accounts" },
         { href: "#accounts-detail", label: "Account" },
         { href: "#accounts-flagged", label: "Flagged" },
@@ -100,6 +110,18 @@ export async function AccountsDashboard({
         />
       ) : null}
       <MoneyDesk action="/api/admin/departments/accounting/ops" pagePath={PATH} query={query} />
+      <section id="accounts-analytics" className="ops-section">
+        <XAnalytics
+          title="Account plane"
+          rangeLabel="Last 14 days"
+          chartId="accounts-analytics-chart"
+          points={paymentTrend.map((point) => point.label)}
+          metrics={[
+            metricFromSeries("payments", "Payments", paymentTrend),
+            metricFromSeries("flagged", "Flagged or failed", flaggedTrend),
+          ]}
+        />
+      </section>
       <section id="accounts-search" className="ops-section">
         <div className="ops-section-head">
           <h1>Accounts</h1>

@@ -7,6 +7,8 @@ import { prisma } from "@/lib/db";
 import { LEGAL_DOCUMENTS } from "@/lib/legal-content-settings";
 import { parseJson } from "@/lib/json";
 import { opsQuery } from "@/lib/ops-board";
+import { XAnalytics } from "@/components/x-analytics";
+import { dailyTrend, metricFromSeries, trendWindowStart } from "@/lib/x-analytics";
 
 const PATH = "/admin/departments/legal";
 
@@ -72,6 +74,13 @@ export async function LegalDashboard({
     take: 12,
     select: { id: true, createdAt: true, action: true, entityId: true },
   });
+  const trendStart = trendWindowStart(14);
+  const recentDisputes = await prisma.dispute.findMany({
+    where: { createdAt: { gte: trendStart } },
+    select: { createdAt: true, status: true },
+  });
+  const disputeTrend = dailyTrend(recentDisputes.map((row) => row.createdAt), 14);
+  const openTrend = dailyTrend(recentDisputes.filter((row) => row.status === "open").map((row) => row.createdAt), 14);
   const highRisk = disputes.filter((item) => item.status === "open" && item.project.status !== "cancelled").length;
 
   return (
@@ -84,6 +93,7 @@ export async function LegalDashboard({
       placeholder="Search disputes by project, email, or id"
       sections={[
         { href: "#legal-queue", label: "Disputes" },
+        { href: "#legal-analytics", label: "Analytics" },
         { href: "#legal-case", label: "Case" },
         { href: "#legal-requests", label: "Data requests" },
         { href: "#legal-policies", label: "Policies" },
@@ -156,6 +166,18 @@ export async function LegalDashboard({
             </tbody>
           </AdminTable>
         )}
+      </section>
+      <section id="legal-analytics" className="ops-section">
+        <XAnalytics
+          title="Dispute plane"
+          rangeLabel="Last 14 days"
+          chartId="legal-analytics-chart"
+          points={disputeTrend.map((point) => point.label)}
+          metrics={[
+            metricFromSeries("disputes", "Disputes opened", disputeTrend),
+            metricFromSeries("open", "Still open", openTrend),
+          ]}
+        />
       </section>
       <section id="legal-case" className="ops-section">
         {!dispute ? <AdminEmpty>Open a case to see messages, files, milestones, and reviews.</AdminEmpty> : (

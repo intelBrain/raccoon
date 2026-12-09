@@ -6,6 +6,8 @@ import { oneParam, pageWindow, parsePage, safeFlash } from "@/lib/admin-control"
 import { prisma } from "@/lib/db";
 import { opsQuery, opsRange } from "@/lib/ops-board";
 import { formatProjectMoney } from "@/lib/project-loop";
+import { XAnalytics } from "@/components/x-analytics";
+import { dailyTrend, metricFromSeries, trendWindowStart } from "@/lib/x-analytics";
 
 const PATH = "/admin/departments/finance";
 
@@ -49,7 +51,8 @@ export async function FinanceDashboard({
     ...(q ? { OR: [{ id: q }, { providerRef: { contains: q } }, { employer: { email: { contains: q } } }, { project: { title: { contains: q } } }] } : {}),
   };
   const stuckBefore = new Date(end.getTime() - 48 * 60 * 60 * 1000);
-  const [feeGroups, releaseGroups, heldGroups, failedPayments, failedEscrows, stuckPayments, paymentCount, escrowCount] = await Promise.all([
+  const trendStart = trendWindowStart(14, end);
+  const [feeGroups, releaseGroups, heldGroups, failedPayments, failedEscrows, stuckPayments, paymentCount, escrowCount, recentPayments] = await Promise.all([
     prisma.payment.groupBy({ by: ["currency"], where: { status: "succeeded", createdAt }, _sum: { amountMinor: true }, _count: true }),
     prisma.projectEscrow.groupBy({ by: ["currency"], where: { status: "released", releasedAt: createdAt }, _sum: { amountMinor: true }, _count: true }),
     prisma.projectEscrow.groupBy({ by: ["currency"], where: { status: "held" }, _sum: { amountMinor: true }, _count: true }),
@@ -58,6 +61,7 @@ export async function FinanceDashboard({
     prisma.payment.count({ where: { status: "pending", createdAt: { lte: stuckBefore }, opsResolvedAt: null } }),
     kind === "escrow" ? Promise.resolve(0) : prisma.payment.count({ where: paymentWhere }),
     kind === "fee" ? Promise.resolve(0) : prisma.projectEscrow.count({ where: escrowWhere }),
+    prisma.payment.findMany({ where: { createdAt: { gte: trendStart, lte: end } }, select: { createdAt: true, status: true } }),
   ]);
   const paymentWindow = pageWindow(page, paymentCount);
   const [pagedPayments, escrows] = await Promise.all([
@@ -75,6 +79,8 @@ export async function FinanceDashboard({
       take: 25,
     }),
   ]);
+  const paymentTrend = dailyTrend(recentPayments.map((row) => row.createdAt), 14, end);
+  const paidTrend = dailyTrend(recentPayments.filter((row) => row.status === "succeeded").map((row) => row.createdAt), 14, end);
   const money = (rows: Array<{ currency: string; _sum: { amountMinor: number | null }; _count: number }>) => rows.length
     ? rows.map((row) => `${formatProjectMoney(row._sum.amountMinor ?? 0, row.currency)} · ${row._count}`).join(" · ")
     : "None";
@@ -92,6 +98,7 @@ export async function FinanceDashboard({
       placeholder="Name, email, id, or reference"
       sections={[
         { href: "#money-desk", label: "Payments" },
+        { href: "#finance-analytics", label: "Analytics" },
         { href: "#finance-summary", label: "Summary" },
         { href: "#finance-transactions", label: "Transactions" },
         { href: "#finance-escrow", label: "Escrow" },
@@ -110,12 +117,24 @@ export async function FinanceDashboard({
         />
       ) : null}
       <MoneyDesk action="/api/admin/departments/finance/ops" pagePath={PATH} query={query} />
+      <section id="finance-analytics" className="ops-section">
+        <XAnalytics
+          title="Payment plane"
+          rangeLabel="Last 14 days"
+          chartId="finance-analytics-chart"
+          points={paymentTrend.map((point) => point.label)}
+          metrics={[
+            metricFromSeries("payments", "Payments", paymentTrend),
+            metricFromSeries("succeeded", "Successful payments", paidTrend),
+          ]}
+        />
+      </section>
       <section id="finance-summary" className="ops-section">
         <div className="ops-section-head">
           <h1>Finance</h1>
           <form action={PATH} method="get" className="ops-filters">
             {q ? <input type="hidden" name="q" value={q} /> : null}
-            <label>Period<select name="range" defaultValue={range}><option value="day">Day</option><option value="week">Week</option><option value="month">Month</option></select></label>
+            <label>Period<select name="range" defaultValue={range}><option value="day">Day</option><option value="week">Week</option><option value="month">Month</option><option value="all">All</option></select></label>
             <button type="submit">Apply</button>
             <a href={`/api/admin/departments/finance/export?range=${range}`}>Export CSV</a>
           </form>

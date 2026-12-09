@@ -200,6 +200,7 @@ function InteractiveChart({
         >
           <line className="x-axis-line" x1={CHART.padL} y1={CHART.padT} x2={CHART.padL} y2={CHART.padT + innerH} />
           <line className="x-axis-line" x1={CHART.padL} y1={CHART.padT + innerH} x2={CHART.width - CHART.padR} y2={CHART.padT + innerH} />
+          <circle className="x-origin" cx={CHART.padL} cy={CHART.padT + innerH} r={2.6} />
           <polygon className="x-axis-arrow" points={`${CHART.padL - 4},${CHART.padT + 7} ${CHART.padL},${CHART.padT - 1} ${CHART.padL + 4},${CHART.padT + 7}`} />
           <polygon className="x-axis-arrow" points={`${CHART.width - CHART.padR - 7},${CHART.padT + innerH - 4} ${CHART.width - CHART.padR + 1},${CHART.padT + innerH} ${CHART.width - CHART.padR - 7},${CHART.padT + innerH + 4}`} />
           <text className="x-axis" transform={`rotate(-90 14 ${CHART.padT + innerH / 2})`} x={14} y={CHART.padT + innerH / 2} textAnchor="middle">Value</text>

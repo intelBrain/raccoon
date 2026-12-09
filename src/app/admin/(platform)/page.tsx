@@ -6,6 +6,8 @@ import { APPLICATION_STAGES } from "@/lib/application-policy";
 import { prisma } from "@/lib/db";
 import { parseJson } from "@/lib/json";
 import { formatProjectMoney } from "@/lib/project-loop";
+import { XAnalytics } from "@/components/x-analytics";
+import { dailyTrend, metricFromSeries, trendWindowStart } from "@/lib/x-analytics";
 
 export const dynamic = "force-dynamic";
 
@@ -94,7 +96,8 @@ export default async function PlatformOverviewPage({
   ]);
   const alerts = failedPayments.length + failedEscrows.length + disputes.length;
   const activeSince = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-  const [cancelledProjects, recentSignins, locations, noticeFlag, businesses] = await Promise.all([
+  const trendStart = trendWindowStart(14, now);
+  const [cancelledProjects, recentSignins, locations, noticeFlag, businesses, signupRows, jobRows, applicationRows] = await Promise.all([
     prisma.project.count({ where: { status: "cancelled" } }),
     prisma.user.count({ where: { deletedAt: null, role: { in: ["seeker", "employer"] }, lastLoginAt: { gte: activeSince } } }),
     prisma.job.groupBy({ by: ["location"], where: { deletedAt: null }, _count: true, orderBy: { _count: { location: "desc" } }, take: 5 }),
@@ -105,7 +108,13 @@ export default async function PlatformOverviewPage({
       orderBy: { name: "asc" },
       take: 80,
     }),
+    prisma.user.findMany({ where: { deletedAt: null, createdAt: { gte: trendStart, lte: now } }, select: { createdAt: true } }),
+    prisma.job.findMany({ where: { deletedAt: null, createdAt: { gte: trendStart, lte: now } }, select: { createdAt: true } }),
+    prisma.application.findMany({ where: { createdAt: { gte: trendStart, lte: now } }, select: { createdAt: true } }),
   ]);
+  const signupTrend = dailyTrend(signupRows.map((row) => row.createdAt), 14, now);
+  const jobTrend = dailyTrend(jobRows.map((row) => row.createdAt), 14, now);
+  const applicationTrend = dailyTrend(applicationRows.map((row) => row.createdAt), 14, now);
   const finished = completedProjects + cancelledProjects + activeProjects;
   const completion = finished === 0 ? 0 : Math.round((completedProjects / finished) * 100);
   const noticePayload = parseJson<{ message?: string; maintenance?: boolean }>(noticeFlag?.payload, {});
@@ -142,6 +151,17 @@ export default async function PlatformOverviewPage({
           <Link href="/admin/records"><strong>Records</strong><span>Stored platform records</span></Link>
         </div>
       </section>
+      <XAnalytics
+        title="Platform plane"
+        rangeLabel="Last 14 days"
+        chartId="platform-analytics-chart"
+        points={signupTrend.map((point) => point.label)}
+        metrics={[
+          metricFromSeries("signups", "Signups", signupTrend),
+          metricFromSeries("jobs", "Jobs", jobTrend),
+          metricFromSeries("applications", "Applications", applicationTrend),
+        ]}
+      />
       <DepartmentActions
         department="human-resources"
         employers={businesses.map((business) => ({

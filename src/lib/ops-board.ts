@@ -1,7 +1,8 @@
-export type OpsRange = "day" | "week" | "month";
+export type OpsRange = "day" | "week" | "month" | "all";
 
 export function opsRange(value: string | undefined, now = new Date()): { range: OpsRange; start: Date; end: Date } {
-  const range: OpsRange = value === "day" || value === "week" || value === "month" ? value : "month";
+  const range: OpsRange = value === "day" || value === "week" || value === "month" || value === "all" ? value : "month";
+  if (range === "all") return { range, start: new Date(0), end: now };
   const start = new Date(now);
   if (range === "day") start.setDate(start.getDate() - 1);
   else if (range === "week") start.setDate(start.getDate() - 7);

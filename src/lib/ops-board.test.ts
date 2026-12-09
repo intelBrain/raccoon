@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { cleanReason, csvCell, csvLine, opsQuery, opsRange } from "./ops-board.ts";
 
-test("ops range is day, week, or month", () => {
+test("ops range is day, week, month, or all time", () => {
   const now = new Date(2026, 11, 5, 12, 0, 0);
   assert.equal(opsRange("day", now).range, "day");
   assert.equal(opsRange("nope", now).range, "month");
   assert.ok(opsRange("week", now).start < now);
   assert.equal(opsRange("month", now).end.getTime(), now.getTime());
+  assert.equal(opsRange("all", now).range, "all");
+  assert.equal(opsRange("all", now).start.getTime(), 0);
+  assert.equal(opsRange("all", now).end.getTime(), now.getTime());
 });
 
 test("csv cells quote commas and quotes", () => {

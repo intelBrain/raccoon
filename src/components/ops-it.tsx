@@ -3,6 +3,8 @@ import { OpsMetrics, OpsShell } from "@/components/ops-shell";
 import { oneParam, pageWindow, parsePage, safeFlash } from "@/lib/admin-control";
 import { prisma } from "@/lib/db";
 import { opsQuery } from "@/lib/ops-board";
+import { XAnalytics } from "@/components/x-analytics";
+import { dailyTrend, metricFromSeries, trendWindowStart } from "@/lib/x-analytics";
 
 const PATH = "/admin/departments/it";
 
@@ -30,7 +32,8 @@ export async function ItDashboard({
     ...(view === "alerts" && !q ? { action: { contains: "fail" } } : {}),
     ...(q ? { OR: [{ action: { contains: q } }, { entity: { contains: q } }, { entityId: q }, { user: { email: { contains: q } } }] } : {}),
   };
-  const [failedLogins, failedPayments, auditCount, openTickets, activeSessions, logCount, tickets] = await Promise.all([
+  const trendStart = trendWindowStart(14, now);
+  const [failedLogins, failedPayments, auditCount, openTickets, activeSessions, logCount, tickets, trendLogs] = await Promise.all([
     prisma.auditLog.count({ where: { action: "auth.login.failed", createdAt: { gte: since } } }),
     prisma.payment.count({ where: { status: "failed", createdAt: { gte: since } } }),
     prisma.auditLog.count({ where: { createdAt: { gte: since } } }),
@@ -42,6 +45,10 @@ export async function ItDashboard({
       orderBy: { receivedAt: "desc" },
       take: 8,
       select: { id: true, subject: true, fromAddress: true, receivedAt: true, readAt: true },
+    }),
+    prisma.auditLog.findMany({
+      where: { createdAt: { gte: trendStart, lte: now } },
+      select: { createdAt: true, action: true },
     }),
   ]);
   const window = pageWindow(page, logCount);
@@ -58,6 +65,8 @@ export async function ItDashboard({
     take: 15,
     select: { id: true, createdAt: true, expiresAt: true, ip: true, userAgent: true, user: { select: { email: true, status: true } } },
   });
+  const eventTrend = dailyTrend(trendLogs.map((row) => row.createdAt), 14, now);
+  const failureTrend = dailyTrend(trendLogs.filter((row) => row.action.includes("fail")).map((row) => row.createdAt), 14, now);
   const current = { q, view };
 
   return (
@@ -70,6 +79,7 @@ export async function ItDashboard({
       placeholder="Search logs, emails, or tickets"
       sections={[
         { href: "#it-status", label: "Status" },
+        { href: "#it-analytics", label: "Analytics" },
         { href: "#it-alerts", label: "Alerts" },
         { href: "#it-logs", label: "Logs" },
         { href: "#it-sessions", label: "Sessions" },
@@ -87,6 +97,18 @@ export async function ItDashboard({
           { label: "Audit events · 24h", value: auditCount.toLocaleString(), tone: "neutral" },
           { label: "Active sessions", value: activeSessions.toLocaleString(), detail: "Unexpired sessions, tokens hidden", tone: "neutral" },
         ]} />
+      </section>
+      <section id="it-analytics" className="ops-section">
+        <XAnalytics
+          title="Audit plane"
+          rangeLabel="Last 14 days"
+          chartId="it-analytics-chart"
+          points={eventTrend.map((point) => point.label)}
+          metrics={[
+            metricFromSeries("events", "Audit events", eventTrend),
+            metricFromSeries("failures", "Failures", failureTrend),
+          ]}
+        />
       </section>
       <section id="it-alerts" className="ops-section">
         <h2>Mail and reports</h2>

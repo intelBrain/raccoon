@@ -1,7 +1,20 @@
+import { AdminPager } from "@/components/admin-ui";
 import { prisma } from "@/lib/db";
-import { oneParam } from "@/lib/admin-control";
+import { oneParam, pageWindow, parsePage } from "@/lib/admin-control";
 import { fundsAreFrozen } from "@/lib/funds-freeze";
 import { formatProjectMoney } from "@/lib/project-loop";
+
+function ledgerHref(pagePath: string, query: Record<string, string | string[] | undefined>, page: number) {
+  const params = new URLSearchParams();
+  for (const [key, raw] of Object.entries(query)) {
+    if (key === "ledger") continue;
+    const value = Array.isArray(raw) ? raw[0] : raw;
+    if (value) params.set(key, value);
+  }
+  if (page > 1) params.set("ledger", String(page));
+  const text = params.toString();
+  return `${text ? `${pagePath}?${text}` : pagePath}#money-desk`;
+}
 
 export async function MoneyDesk({
   action,
@@ -15,10 +28,13 @@ export async function MoneyDesk({
   query: Record<string, string | string[] | undefined>;
 }) {
   const lookup = oneParam(query.user).trim().slice(0, 120);
+  const paymentCount = await prisma.payment.count();
+  const ledger = pageWindow(parsePage(query.ledger), paymentCount);
   const [payments, ready, incoming, target] = await Promise.all([
     prisma.payment.findMany({
       orderBy: { createdAt: "desc" },
-      take: 15,
+      skip: ledger.skip,
+      take: 25,
       select: {
         id: true,
         status: true,
@@ -74,7 +90,7 @@ export async function MoneyDesk({
           <button type="submit">Open</button>
         </form>
       </div>
-      <p className="admin-note">Every payment, newest first. This list is not limited to the day, week, or month filter.</p>
+      <p className="admin-note">Every payment, newest first. The day, week, and month filter does not apply to this ledger.</p>
       {payments.length === 0 ? <p className="admin-empty">No payments yet.</p> : (
         <ul className="ops-list">
           {payments.map((payment) => (
@@ -85,6 +101,13 @@ export async function MoneyDesk({
           ))}
         </ul>
       )}
+      <AdminPager
+        label="All payments"
+        {...ledger}
+        total={paymentCount}
+        previousHref={ledger.page > 1 ? ledgerHref(pagePath, query, ledger.page - 1) : null}
+        nextHref={ledger.page < ledger.pages ? ledgerHref(pagePath, query, ledger.page + 1) : null}
+      />
 
       <h3 className="ops-subhead">Freeze</h3>
       {target ? <p>{target.name} · {target.email} · {target.role} · {target.status}{fundsAreFrozen(target.attributes) ? " · funds frozen" : " · funds open"}</p> : <p className="admin-note">{lookup ? "No talent or business account matches that email or id." : "Use the talent or business email, or the user id."}</p>}

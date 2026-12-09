@@ -7269,6 +7269,10 @@ body:has(.fl-app) > div:has(> .fl-app) {
   fill: var(--foreground);
 }
 
+.x-origin {
+  fill: var(--foreground);
+}
+
 .x-point {
   fill: var(--surface, #fff);
   stroke: var(--brand-green, #16a34a);

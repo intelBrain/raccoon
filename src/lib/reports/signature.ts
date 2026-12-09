@@ -9,6 +9,8 @@ export function signReport(report: Report, secret: string) {
   const canonical = JSON.stringify({
     title: report.title,
     generatedAt: report.generatedAt.toISOString(),
+    letterhead: report.letterhead ?? null,
+    verifyUrl: report.verifyUrl ?? null,
     sheets: report.sheets.map((sheet) => ({
       name: sheet.name,
       columns: sheet.columns,

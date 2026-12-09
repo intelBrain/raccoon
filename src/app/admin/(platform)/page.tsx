@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { AdminFlash, AdminTable, shortDate } from "@/components/admin-ui";
+import { ExcelExport } from "@/components/excel-export";
+import { AdminFlash, shortDate } from "@/components/admin-ui";
 import { DepartmentActions } from "@/components/department-actions";
 import { addRevenue, oneParam, safeFlash } from "@/lib/admin-control";
 import { APPLICATION_STAGES } from "@/lib/application-policy";
@@ -7,7 +8,7 @@ import { prisma } from "@/lib/db";
 import { parseJson } from "@/lib/json";
 import { formatProjectMoney } from "@/lib/project-loop";
 import { XAnalytics } from "@/components/x-analytics";
-import { dailyTrend, metricFromSeries, trendWindowStart } from "@/lib/x-analytics";
+import { TREND_YEAR_DAYS, dailyTrend, metricFromSeries, trendWindowStart } from "@/lib/x-analytics";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +30,6 @@ export default async function PlatformOverviewPage({
     openDisputes,
     succeededGroups,
     releasedGroups,
-    audits,
     failedPayments,
     failedEscrows,
     disputes,
@@ -44,11 +44,6 @@ export default async function PlatformOverviewPage({
     prisma.dispute.count({ where: { status: "open" } }),
     prisma.payment.groupBy({ by: ["currency"], where: { status: "succeeded" }, _sum: { amountMinor: true } }),
     prisma.projectEscrow.groupBy({ by: ["currency"], where: { status: "released" }, _sum: { amountMinor: true } }),
-    prisma.auditLog.findMany({
-      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
-      take: 8,
-      include: { user: { select: { name: true } } },
-    }),
     prisma.payment.findMany({
       where: { status: "failed", opsResolvedAt: null },
       orderBy: { createdAt: "desc" },
@@ -96,7 +91,7 @@ export default async function PlatformOverviewPage({
   ]);
   const alerts = failedPayments.length + failedEscrows.length + disputes.length;
   const activeSince = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-  const trendStart = trendWindowStart(14, now);
+  const trendStart = trendWindowStart(TREND_YEAR_DAYS, now);
   const [cancelledProjects, recentSignins, locations, noticeFlag, businesses, signupRows, jobRows, applicationRows] = await Promise.all([
     prisma.project.count({ where: { status: "cancelled" } }),
     prisma.user.count({ where: { deletedAt: null, role: { in: ["seeker", "employer"] }, lastLoginAt: { gte: activeSince } } }),
@@ -112,9 +107,9 @@ export default async function PlatformOverviewPage({
     prisma.job.findMany({ where: { deletedAt: null, createdAt: { gte: trendStart, lte: now } }, select: { createdAt: true } }),
     prisma.application.findMany({ where: { createdAt: { gte: trendStart, lte: now } }, select: { createdAt: true } }),
   ]);
-  const signupTrend = dailyTrend(signupRows.map((row) => row.createdAt), 14, now);
-  const jobTrend = dailyTrend(jobRows.map((row) => row.createdAt), 14, now);
-  const applicationTrend = dailyTrend(applicationRows.map((row) => row.createdAt), 14, now);
+  const signupTrend = dailyTrend(signupRows.map((row) => row.createdAt), TREND_YEAR_DAYS, now);
+  const jobTrend = dailyTrend(jobRows.map((row) => row.createdAt), TREND_YEAR_DAYS, now);
+  const applicationTrend = dailyTrend(applicationRows.map((row) => row.createdAt), TREND_YEAR_DAYS, now);
   const finished = completedProjects + cancelledProjects + activeProjects;
   const completion = finished === 0 ? 0 : Math.round((completedProjects / finished) * 100);
   const noticePayload = parseJson<{ message?: string; maintenance?: boolean }>(noticeFlag?.payload, {});
@@ -124,7 +119,11 @@ export default async function PlatformOverviewPage({
       <header className="admin-page-head">
         <h1>Control</h1>
         <p>Accounts, listings, payments, disputes, and the site.</p>
-        <p><Link className="admin-action-button" href="/admin/listings">View all jobs and projects</Link></p>
+        <p className="report-export-row">
+          <Link className="admin-action-button" href="/admin/listings">View all jobs and projects</Link>
+          <a className="admin-action-button" href="/api/reports/operations?format=pdf" download>Export PDF</a>
+          <ExcelExport scope="operations" appearance="admin" />
+        </p>
       </header>
       <AdminFlash notice={notice} error={error} />
       <section className="x-surface admin-metrics" aria-label="Counts">
@@ -147,13 +146,13 @@ export default async function PlatformOverviewPage({
           <Link href="/admin/portfolio"><strong>Outcome cards</strong><span>Edit or revoke a card</span></Link>
           <Link href="/admin/settings"><strong>Fees and site</strong><span>Prices, homepage, and flags</span></Link>
           <Link href="/admin/departments"><strong>Departments</strong><span>Staff and their workspaces</span></Link>
-          <Link href="/admin/audit"><strong>Audit</strong><span>Every recorded action</span></Link>
+          <Link href="/admin/audit"><strong>System log</strong><span>Every recorded action</span></Link>
           <Link href="/admin/records"><strong>Records</strong><span>Stored platform records</span></Link>
         </div>
       </section>
       <XAnalytics
         title="Platform plane"
-        rangeLabel="Last 14 days"
+        rangeLabel="Last 30 days"
         chartId="platform-analytics-chart"
         points={signupTrend.map((point) => point.label)}
         metrics={[
@@ -200,27 +199,43 @@ export default async function PlatformOverviewPage({
           ))}
         </div>
       </section>
-      <section className="admin-panel">
-        <h2>Executive snapshot</h2>
-        <div className="ops-metrics">
-          <article><span>Completion</span><strong>{completion}%</strong><small>Completed against active, completed, and cancelled projects</small></article>
-          <article><span>Signed in · 30 days</span><strong>{recentSignins.toLocaleString()}</strong><small>Of {users.toLocaleString()} talent and business accounts</small></article>
-          <article><span>Open disputes</span><strong>{openDisputes.toLocaleString()}</strong><small><Link href="/admin/disputes?status=open">Escalations</Link></small></article>
+      <section className="exec-snapshot" aria-label="Executive snapshot">
+        <header>
+          <h2>Executive snapshot</h2>
+          <p>Completion is all projects. Sign-ins are the last 30 days.</p>
+        </header>
+        <div className="exec-grid">
+          <Link href="/admin/work"><span>Completion</span><strong>{completion}%</strong><small>{completedProjects.toLocaleString()} completed</small></Link>
+          <Link href="/admin/users"><span>Signed in</span><strong>{recentSignins.toLocaleString()}</strong><small>of {users.toLocaleString()} accounts</small></Link>
+          <Link href="/admin/disputes?status=open"><span>Open disputes</span><strong>{openDisputes.toLocaleString()}</strong><small>{alerts.toLocaleString()} alerts</small></Link>
+          <Link href="/admin/payments"><span>Cleared payments</span><strong>{(succeededCount + releasedCount).toLocaleString()}</strong><small>{revenue[0] ? formatProjectMoney(revenue[0].amountMinor, revenue[0].currency) : "No revenue yet"}</small></Link>
         </div>
-        <h3 className="ops-subhead">Where jobs are listed</h3>
-        {locations.length === 0 ? <p className="admin-empty">No job locations yet.</p> : (
-          <ul className="ops-list">
-            {locations.map((row) => <li key={row.location}><span>{row.location || "Unspecified"}</span><span>{row._count.toLocaleString()}</span></li>)}
-          </ul>
-        )}
-        <h3 className="ops-subhead">Notice</h3>
-        <p className="admin-note">Current: {noticePayload.maintenance ? "Maintenance banner on" : "Maintenance banner off"}{noticePayload.message ? ` · ${noticePayload.message}` : ""}</p>
-        <form action="/api/admin/announcement" method="post" className="ops-stack">
-          <label>Message<input name="message" maxLength={240} defaultValue={noticePayload.message ?? ""} placeholder="Short notice for every page" /></label>
-          <label className="ops-check"><input type="checkbox" name="maintenance" value="1" defaultChecked={Boolean(noticePayload.maintenance)} /> Show a maintenance banner. Sign-in and payments keep working.</label>
-          <label className="ops-check"><input type="checkbox" name="confirm" value="yes" required /> I understand this notice is shown on every public page.</label>
-          <button type="submit">Save notice</button>
-        </form>
+        <div className="exec-locations">
+          <h3>Job locations</h3>
+          {locations.length === 0 ? <p>No job locations yet.</p> : (
+            <ul>
+              {locations.map((row) => {
+                const top = locations[0]?._count || 1;
+                return (
+                  <li key={row.location}>
+                    <span>{row.location || "Unspecified"}</span>
+                    <span className="exec-bar" style={{ width: `${Math.max(8, Math.round((row._count / top) * 100))}%` }} />
+                    <strong>{row._count.toLocaleString()}</strong>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+        <details className="exec-notice">
+          <summary>Site notice · {noticePayload.maintenance ? "banner on" : "banner off"}</summary>
+          <form action="/api/admin/announcement" method="post">
+            <label>Message<input name="message" maxLength={240} defaultValue={noticePayload.message ?? ""} placeholder="Short notice" /></label>
+            <label className="ops-check"><input type="checkbox" name="maintenance" value="1" defaultChecked={Boolean(noticePayload.maintenance)} /> Maintenance banner</label>
+            <label className="ops-check"><input type="checkbox" name="confirm" value="yes" required /> Show this on every public page</label>
+            <button type="submit">Save notice</button>
+          </form>
+        </details>
       </section>
       <section className="admin-panel">
         <h2>Revenue by currency</h2>
@@ -249,24 +264,10 @@ export default async function PlatformOverviewPage({
       </section>
       <section className="admin-panel">
         <div className="admin-panel-head">
-          <h2>Recent audit</h2>
-          <Link href="/admin/audit">Full log</Link>
+          <h2>Recent activity</h2>
+          <Link href="/admin/audit">Open the log</Link>
         </div>
-        {audits.length === 0 ? <p className="admin-empty">No audit entries yet.</p> : (
-          <AdminTable>
-            <thead><tr><th>When</th><th>Who</th><th>What</th><th>Target</th></tr></thead>
-            <tbody>
-              {audits.map((row) => (
-                <tr key={row.id}>
-                  <td>{shortDate(row.createdAt)}</td>
-                  <td>{row.user?.name ?? "System"}</td>
-                  <td>{row.action}</td>
-                  <td>{row.entity}{row.entityId ? ` ${row.entityId}` : ""}</td>
-                </tr>
-              ))}
-            </tbody>
-          </AdminTable>
-        )}
+        <p className="admin-note"><Link href="/admin/audit">Every action is on the system log, 12 at a time.</Link></p>
       </section>
     </div>
   );

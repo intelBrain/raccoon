@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ExcelExport } from "@/components/excel-export";
 import type { Prisma } from "@prisma/client";
 import { AdminEmpty, AdminFlash, AdminPager, AdminTable, ConfirmPost, SortLink, StatusPill, shortDate } from "@/components/admin-ui";
 import { ADMIN_PAGE_SIZE, addRevenue, adminHref, adminMoneyLabel, endOfFilterDate, oneParam, pageWindow, parseFilterAmountMinor, parseFilterDate, parsePage, parseSortDir, safeFlash, sortToggle } from "@/lib/admin-control";
@@ -166,6 +167,10 @@ export default async function AdminPaymentsPage({
       <header className="admin-page-head">
         <h1>Payments</h1>
         <p>Direct Connect fees are confirmed here, then the talent releases them into the platform account. Project escrow is released to the talent after the work is delivered.</p>
+        <p className="report-export-row">
+          <a className="admin-action-button" href="/api/reports/payments?format=pdf" download>Export PDF</a>
+          <ExcelExport scope="payments" appearance="admin" />
+        </p>
       </header>
       <AdminFlash notice={safeFlash(oneParam(query.notice))} error={safeFlash(oneParam(query.error))} />
       <MoneyDesk action="/api/admin/control" pagePath="/admin/payments" returnTo="/admin/payments" query={query} />

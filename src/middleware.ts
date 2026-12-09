@@ -6,7 +6,18 @@ const LIMIT = 120;
 const MAX_TRACKED_CLIENTS = 50_000;
 const hits = new Map<string, { count: number; ts: number }>();
 
+function withSecurityHeaders(response: NextResponse) {
+  response.headers.set("X-Content-Type-Options", "nosniff");
+  response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  response.headers.set("X-Frame-Options", "DENY");
+  response.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  return response;
+}
+
 export function middleware(request: NextRequest) {
+  if (request.nextUrl.pathname.startsWith("/api/payments/webhooks")) {
+    return withSecurityHeaders(NextResponse.next());
+  }
   const ip = rateLimitClientKey(request.headers);
   const now = Date.now();
   if (hits.size >= MAX_TRACKED_CLIENTS && !hits.has(ip)) {
@@ -28,12 +39,7 @@ export function middleware(request: NextRequest) {
       return NextResponse.json({ error: "Rate limit exceeded" }, { status: 429 });
     }
   }
-  const response = NextResponse.next();
-  response.headers.set("X-Content-Type-Options", "nosniff");
-  response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
-  response.headers.set("X-Frame-Options", "DENY");
-  response.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
-  return response;
+  return withSecurityHeaders(NextResponse.next());
 }
 
 export const config = {

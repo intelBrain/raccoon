@@ -1,8 +1,10 @@
 import type { Prisma } from "@prisma/client";
+import { ensureAccountCodes } from "../account-id.ts";
 import { prisma } from "../db.ts";
-import { canAccessDepartment, DEPARTMENTS, isDepartmentId, type DepartmentId } from "../department-types.ts";
+import { canAccessDepartment, isDepartmentId, type DepartmentId } from "../department-types.ts";
 import { ownedKycDocuments } from "../kyc-owner.ts";
 import { parseJson } from "../json.ts";
+import { COMPANY_LETTERHEAD, partyLetterhead, reportTitle } from "./letterhead.ts";
 import type { Report } from "./render";
 
 type User = { id: string; role: string; department: string | null };
@@ -32,7 +34,7 @@ function field(metadata: string, key: string, maxLength = 200): string | null {
 async function payments(tx: Tx, userId?: string): Promise<Sheet[]> {
   const records = await tx.payment.findMany({
     where: userId === undefined ? {} : { userId },
-    select: { id: true, userId: true, provider: true, method: true, currency: true, amountMinor: true, status: true, reviewStatus: true, createdAt: true },
+    select: { id: true, provider: true, method: true, currency: true, amountMinor: true, status: true, reviewStatus: true, createdAt: true, user: { select: { accountCode: true } } },
     orderBy: chronological,
   });
   // Pending, failed, and refunded records represent different things. Do not
@@ -49,25 +51,25 @@ async function payments(tx: Tx, userId?: string): Promise<Sheet[]> {
     sheet("Payments by status", ["Currency", "Payment status", "Attempts", "Sum of recorded amounts (minor units)"],
       [...totals.values()].sort((a, b) => a.currency.localeCompare(b.currency) || a.status.localeCompare(b.status)).map(r => [r.currency, r.status, r.count, r.amount])),
     sheet("Payment ledger", ["Payment ID", "Account ID", "Created", "Provider", "Method", "Payment status", "Review flag", "Currency", "Amount (minor units)"],
-      records.map(r => [r.id, r.userId, r.createdAt, r.provider, r.method, r.status, r.reviewStatus, r.currency, r.amountMinor])),
+      records.map(r => [r.id, r.user.accountCode, r.createdAt, r.provider, r.method, r.status, r.reviewStatus, r.currency, r.amountMinor])),
   ];
 }
 
 async function accountDirectory(tx: Tx) {
   const records = await tx.user.findMany({
-    where: people, select: { id: true, role: true, status: true, kycStatus: true, createdAt: true }, orderBy: chronological,
+    where: people, select: { accountCode: true, role: true, status: true, kycStatus: true, createdAt: true }, orderBy: chronological,
   });
   return sheet("Account directory", ["Account ID", "Role", "Account status", "Identity review", "Created"],
-    records.map(r => [r.id, r.role, r.status, r.kycStatus, r.createdAt]));
+    records.map(r => [r.accountCode, r.role, r.status, r.kycStatus, r.createdAt]));
 }
 
 async function documents(tx: Tx, where: Prisma.KycDocumentWhereInput) {
   const records = await tx.kycDocument.findMany({
     where, orderBy: chronological,
-    select: { id: true, kind: true, status: true, createdAt: true, ownerUserId: true, employer: { select: { userId: true } } },
+    select: { id: true, kind: true, status: true, createdAt: true, owner: { select: { accountCode: true } }, employer: { select: { user: { select: { accountCode: true } } } } },
   });
   return sheet("Document reviews", ["Record ID", "Owner account ID", "Document kind", "Review status", "Submitted"],
-    records.map(r => [r.id, r.ownerUserId ?? r.employer?.userId ?? null, r.kind, r.status, r.createdAt]));
+    records.map(r => [r.id, r.owner?.accountCode ?? r.employer?.user.accountCode ?? null, r.kind, r.status, r.createdAt]));
 }
 
 async function departmentSheets(tx: Tx, department: DepartmentId, now: Date): Promise<Sheet[]> {
@@ -134,14 +136,14 @@ async function departmentSheets(tx: Tx, department: DepartmentId, now: Date): Pr
     orderBy: chronological, select: { id: true, createdAt: true, action: true, entity: true },
   });
   const admins = await tx.user.findMany({
-    where: { role: "admin", department: "it", deletedAt: null }, orderBy: chronological, select: { id: true, status: true, createdAt: true },
+    where: { role: "admin", department: "it", deletedAt: null }, orderBy: chronological, select: { accountCode: true, status: true, createdAt: true },
   });
   const since = new Date(now.getTime() - 24 * 3600_000);
   return [
     sheet("Sign-in monitoring", ["Window start", "Window end", "Failed sign-in events"], [[since, now, events.filter(r => r.createdAt >= since && r.createdAt <= now && r.action === "auth.login.failed").length]]),
     statusCounts("Audit action counts", "Action", events.map(r => r.action)),
     sheet("Audit timeline", ["Event ID", "Recorded", "Action", "Entity type"], events.map(r => [r.id, r.createdAt, r.action, r.entity])),
-    sheet("IT administrators", ["Account ID", "Status", "Created"], admins.map(r => [r.id, r.status, r.createdAt])),
+    sheet("IT administrators", ["Account ID", "Status", "Created"], admins.map(r => [r.accountCode, r.status, r.createdAt])),
     mailbox,
   ];
 }
@@ -181,12 +183,20 @@ async function personalSheets(tx: Tx, user: User): Promise<Sheet[]> {
 }
 
 export async function workspaceReport(scope: string, user: User, generatedAt: Date): Promise<Report> {
+  await ensureAccountCodes(prisma);
   if (scope === "employer" || scope === "seeker") {
     if (!user.id || user.role !== scope) throw new Error("Forbidden");
-    const sheets = await prisma.$transaction(tx => personalSheets(tx, user), { isolationLevel: "Serializable", timeout: 60_000 });
-    return { title: scope === "employer" ? "Employer hiring report" : "Seeker job search report", generatedAt, sheets };
+    const { sheets, letterhead } = await prisma.$transaction(async (tx) => {
+      const profile = await tx.user.findUnique({
+        where: { id: user.id },
+        select: { name: true, employer: { select: { companyName: true } } },
+      });
+      const name = user.role === "employer" ? profile?.employer?.companyName || profile?.name : profile?.name;
+      return { sheets: await personalSheets(tx, user), letterhead: partyLetterhead(name || (user.role === "employer" ? "Business" : "Talent")) };
+    }, { isolationLevel: "Serializable", timeout: 60_000 });
+    return { title: reportTitle(scope), generatedAt, letterhead, sheets };
   }
   if (!isDepartmentId(scope) || user.role !== "admin" || !canAccessDepartment(user.department, scope)) throw new Error("Forbidden");
   const sheets = await prisma.$transaction(tx => departmentSheets(tx, scope, generatedAt), { isolationLevel: "Serializable", timeout: 60_000 });
-  return { title: `${DEPARTMENTS.find(d => d.id === scope)!.name} department report`, generatedAt, sheets };
+  return { title: reportTitle(scope), generatedAt, letterhead: COMPANY_LETTERHEAD, sheets };
 }

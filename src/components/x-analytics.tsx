@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
-import { chartIndex, dayDelta, periodDelta, type XBreakdownRow, type XMetric } from "@/lib/x-analytics";
+import { useEffect, useId, useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import { TREND_WINDOW_DAYS, chartIndex, dayDelta, periodDelta, windowStart, type XBreakdownRow, type XMetric } from "@/lib/x-analytics";
 
 type Panel = { title: string; rows: XBreakdownRow[] };
 
@@ -9,7 +9,7 @@ const CHART = { width: 640, height: 220, padL: 52, padR: 18, padT: 18, padB: 36 
 
 export function XAnalytics({
   title = "Analytics",
-  rangeLabel = "Last 14 days",
+  rangeLabel,
   points,
   metrics,
   panels = [],
@@ -22,22 +22,88 @@ export function XAnalytics({
   panels?: Panel[];
   chartId?: string;
 }) {
-  const seriesMetrics = metrics.filter((metric) => metric.series && metric.series.length === points.length);
+  const framed = windowStart(points.length, points.length);
+  const [offset, setOffset] = useState(framed.start);
+  const frame = windowStart(points.length, offset);
+  const viewPoints = points.slice(frame.start, frame.end);
+  const viewMetrics = metrics.map((metric) => {
+    if (!metric.series || metric.series.length !== points.length) return metric;
+    const series = metric.series.slice(frame.start, frame.end);
+    return { ...metric, series, value: series.reduce((sum, count) => sum + count, 0) };
+  });
+  const seriesMetrics = viewMetrics.filter((metric) => metric.series && metric.series.length === viewPoints.length);
   const [selectedId, setSelectedId] = useState(seriesMetrics[0]?.id ?? "");
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const [shape, setShape] = useState<"bar" | "line">("line");
+  const plotRef = useRef<HTMLDivElement>(null);
   const selected = seriesMetrics.find((metric) => metric.id === selectedId) ?? seriesMetrics[0];
   const series = selected?.series ?? [];
   const total = series.reduce((sum, count) => sum + count, 0);
   const peakIndex = series.reduce((best, count, index) => (count > series[best] ? index : best), 0);
-  const scrubbing = activeIndex != null && activeIndex >= 0 && activeIndex < points.length;
+  const scrubbing = activeIndex != null && activeIndex >= 0 && activeIndex < viewPoints.length;
+  const atEnd = frame.start >= frame.max;
+  const computedRange = viewPoints.length === 0
+    ? "Last 30 days"
+    : points.length > TREND_WINDOW_DAYS && atEnd
+      ? "Last 30 days"
+      : points.length > TREND_WINDOW_DAYS
+        ? `${viewPoints[0]} – ${viewPoints[viewPoints.length - 1]}`
+        : rangeLabel ?? `Last ${viewPoints.length} days`;
+
+  useEffect(() => {
+    setOffset(windowStart(points.length, points.length).start);
+    setActiveIndex(null);
+  }, [points.length]);
+
+  const panRef = useRef<(days: number) => void>(() => undefined);
+  panRef.current = (days: number) => {
+    setActiveIndex(null);
+    setOffset((current) => windowStart(points.length, current + days).start);
+  };
+
+  useEffect(() => {
+    const node = plotRef.current;
+    if (!node || points.length <= TREND_WINDOW_DAYS) return;
+    let originX = 0;
+    let dragging = false;
+    function onWheel(event: WheelEvent) {
+      const dominant = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+      if (Math.abs(dominant) < 1) return;
+      event.preventDefault();
+      const step = Math.max(1, Math.round(Math.abs(dominant) / 40)) * Math.sign(dominant);
+      panRef.current(step);
+    }
+    function onPointerDown(event: globalThis.PointerEvent) {
+      if (event.button !== 0) return;
+      originX = event.clientX;
+      dragging = false;
+    }
+    function onPointerMove(event: globalThis.PointerEvent) {
+      const delta = event.clientX - originX;
+      if (!dragging && Math.abs(delta) < 28) return;
+      if (event.buttons !== 1) return;
+      dragging = true;
+      const days = Math.round(-delta / 36);
+      if (days === 0) return;
+      originX = event.clientX;
+      panRef.current(days);
+    }
+    node.addEventListener("wheel", onWheel, { passive: false });
+    node.addEventListener("pointerdown", onPointerDown);
+    node.addEventListener("pointermove", onPointerMove);
+    return () => {
+      node.removeEventListener("wheel", onWheel);
+      node.removeEventListener("pointerdown", onPointerDown);
+      node.removeEventListener("pointermove", onPointerMove);
+    };
+  }, [points.length, Boolean(selected)]);
 
   return (
     <section className="x-surface x-analytics" aria-label={title}>
       <header className="x-analytics-head">
         <h2>{title}</h2>
         <div className="x-analytics-tools">
-          <p>{scrubbing ? points[activeIndex] : rangeLabel}</p>
+          <p>{scrubbing ? viewPoints[activeIndex] : computedRange}</p>
           <div className="x-chart-switch" role="group" aria-label="Chart type">
             <button type="button" aria-pressed={shape === "line"} aria-label="Line chart" onClick={() => setShape("line")}>
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 11.5 6 7l3 2.5L14 4" /></svg>
@@ -49,8 +115,8 @@ export function XAnalytics({
         </div>
       </header>
       <div className="x-metrics">
-        {metrics.map((metric) => {
-          const selectable = Boolean(metric.series && metric.series.length === points.length);
+        {viewMetrics.map((metric) => {
+          const selectable = Boolean(metric.series && metric.series.length === viewPoints.length);
           const on = selectable && metric.id === selected?.id;
           const dayValue = selectable && scrubbing ? metric.series?.[activeIndex] : undefined;
           const shown = dayValue != null ? dayValue.toLocaleString() : (metric.display ?? metric.value.toLocaleString());
@@ -71,22 +137,41 @@ export function XAnalytics({
           );
         })}
       </div>
-      {selected && points.length > 0 ? (
-        <InteractiveChart
-          chartId={chartId}
-          label={selected.label}
-          points={points}
-          series={series}
-          total={total}
-          peakIndex={peakIndex}
-          shape={shape}
-          activeIndex={activeIndex}
-          onActive={setActiveIndex}
-          rows={seriesMetrics.map((metric) => ({
-            label: metric.label,
-            value: scrubbing ? metric.series?.[activeIndex] ?? 0 : metric.value,
-          }))}
-        />
+      {selected && viewPoints.length > 0 ? (
+        <div ref={plotRef}>
+          <InteractiveChart
+            chartId={chartId}
+            label={selected.label}
+            points={viewPoints}
+            series={series}
+            total={total}
+            peakIndex={peakIndex}
+            shape={shape}
+            activeIndex={activeIndex}
+            onActive={setActiveIndex}
+            rows={seriesMetrics.map((metric) => ({
+              label: metric.label,
+              value: scrubbing ? metric.series?.[activeIndex] ?? 0 : metric.value,
+            }))}
+            scrollHint={frame.max > 0 ? "Scroll or drag the graph to move through the last year. This view stays on 30 days." : undefined}
+          />
+          {frame.max > 0 ? (
+            <label className="x-scroll-range">
+              <span>Scroll the year</span>
+              <input
+                type="range"
+                min={0}
+                max={frame.max}
+                value={frame.start}
+                aria-valuetext={computedRange}
+                onChange={(event) => {
+                  setActiveIndex(null);
+                  setOffset(windowStart(points.length, Number(event.target.value)).start);
+                }}
+              />
+            </label>
+          ) : null}
+        </div>
       ) : null}
       {panels.map((panel) => <Breakdown key={panel.title} title={panel.title} rows={panel.rows} />)}
     </section>
@@ -109,6 +194,7 @@ function InteractiveChart({
   activeIndex,
   onActive,
   rows,
+  scrollHint,
 }: {
   chartId?: string;
   label: string;
@@ -120,6 +206,7 @@ function InteractiveChart({
   activeIndex: number | null;
   onActive: (index: number | null) => void;
   rows: Array<{ label: string; value: number }>;
+  scrollHint?: string;
 }) {
   const [pinned, setPinned] = useState<number | null>(null);
   const hoverFrame = useRef(0);
@@ -161,6 +248,8 @@ function InteractiveChart({
     : "";
 
   const tipLeft = active == null ? 0 : ((CHART.padL + active * slot + slot / 2) / CHART.width) * 100;
+  const paperId = useId().replace(/:/g, "");
+  const square = 8;
 
   return (
     <div id={chartId} className="x-chart">
@@ -198,6 +287,17 @@ function InteractiveChart({
             onActive(next);
           }}
         >
+          <defs>
+            <pattern id={`${paperId}-fine`} width={square} height={square} patternUnits="userSpaceOnUse" x={CHART.padL} y={CHART.padT}>
+              <path className="x-paper-line" d={`M ${square} 0 H 0 V ${square}`} />
+            </pattern>
+            <pattern id={`${paperId}-major`} width={square * 5} height={square * 5} patternUnits="userSpaceOnUse" x={CHART.padL} y={CHART.padT}>
+              <path className="x-paper-major" d={`M ${square * 5} 0 H 0 V ${square * 5}`} />
+            </pattern>
+          </defs>
+          <rect className="x-paper-fill" x={CHART.padL} y={CHART.padT} width={innerW} height={innerH} />
+          <rect x={CHART.padL} y={CHART.padT} width={innerW} height={innerH} fill={`url(#${paperId}-fine)`} />
+          <rect x={CHART.padL} y={CHART.padT} width={innerW} height={innerH} fill={`url(#${paperId}-major)`} />
           <line className="x-axis-line" x1={CHART.padL} y1={CHART.padT} x2={CHART.padL} y2={CHART.padT + innerH} />
           <line className="x-axis-line" x1={CHART.padL} y1={CHART.padT + innerH} x2={CHART.width - CHART.padR} y2={CHART.padT + innerH} />
           <circle className="x-origin" cx={CHART.padL} cy={CHART.padT + innerH} r={2.6} />
@@ -209,7 +309,6 @@ function InteractiveChart({
             const y = CHART.padT + innerH - (tick / max) * innerH;
             return (
               <g key={tick}>
-                <line x1={CHART.padL} y1={y} x2={CHART.width - CHART.padR} y2={y} className="x-grid" />
                 <text x={CHART.padL - 6} y={y + 3} textAnchor="end" className="x-axis">{compact(tick)}</text>
               </g>
             );
@@ -224,7 +323,6 @@ function InteractiveChart({
             const pointX = CHART.padL + index * slot + slot / 2;
             return (
               <g key={`${points[index]}-${index}`}>
-                <line className="x-grid" x1={pointX} y1={CHART.padT} x2={pointX} y2={CHART.padT + innerH} />
                 {shape === "bar" && count > 0 ? (
                   <rect className={`x-bar${dim ? " is-dim" : ""}${index === active ? " is-on" : ""}`} x={x} y={CHART.padT + innerH - Math.max(barH, 2)} width={barW} height={Math.max(barH, 2)} rx={Math.min(3, barW / 2)} />
                 ) : null}
@@ -256,7 +354,7 @@ function InteractiveChart({
           ? `${points[active]} · ${series[active].toLocaleString()} ${label.toLowerCase()}. Click the same day again, or press Escape, to return to the full range.`
           : total === 0
             ? `No ${label.toLowerCase()} in the last ${points.length} days. Move across the chart to inspect a day.`
-            : `Move or click anywhere on the chart. The numbers above follow that day. The change compares the latest ${series.length - Math.floor(series.length / 2)} days with the previous ${Math.floor(series.length / 2)} days.`}
+            : `Average ${Math.round(total / series.length).toLocaleString()} a day. Move or click the graph paper to inspect one day. The change compares the latest ${series.length - Math.floor(series.length / 2)} days with the previous ${Math.floor(series.length / 2)} days.${scrollHint ? ` ${scrollHint}` : ""}`}
       </p>
       {active != null ? (
         <div className="x-day">

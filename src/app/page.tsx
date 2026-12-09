@@ -1,9 +1,11 @@
 import { Button, Card } from "@/components/ui";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
-import { getBlackNovemberPromo } from "@/lib/promo";
-import { isBlackNovemberActive } from "@/lib/promo-settings";
+import { getBlackNovemberPromo, readOffer } from "@/lib/promo";
+import { defaultBlackNovemberPromo, isBlackNovemberActive } from "@/lib/promo-settings";
 import { BlackNovemberCard } from "@/components/black-november-card";
+import { ChristmasOfferCard } from "@/components/christmas-offer-card";
+import { JanuaryOfferCard } from "@/components/january-offer-card";
 import { HomepageFeedback } from "@/components/homepage-feedback";
 import { DEFAULT_FEEDBACK } from "@/lib/homepage-feedback";
 import { getHomepageFeedback } from "@/lib/homepage-feedback-store";
@@ -18,6 +20,7 @@ import { DISPLAY_OUTCOME_CARDS } from "@/lib/display-outcome-cards";
 import { readHeroLibrary } from "@/lib/hero-photo-store";
 import { parseJson } from "@/lib/json";
 import { publishedOutcome } from "@/lib/project-loop";
+import { openJobWhere } from "@/lib/listing-visibility";
 
 export const dynamic = "force-dynamic";
 
@@ -26,9 +29,9 @@ function cardDate(value: Date) {
 }
 
 export default async function Home() {
-  const [latestJobs, cards, promo, homepage, heroLibrary, feedback, approved] = await Promise.all([
+  const [latestJobs, cards, promo, christmas, january, homepage, heroLibrary, feedback, approved] = await Promise.all([
     prisma.job.findMany({
-      where: { status: "open", deletedAt: null },
+      where: openJobWhere,
       include: { employer: { include: { employer: true } } },
       orderBy: { createdAt: "desc" },
       take: 3,
@@ -39,7 +42,9 @@ export default async function Home() {
       take: 3,
       select: { id: true, title: true, skills: true, outcomeSummary: true, deliverablesSummary: true, completedAt: true },
     }),
-    getBlackNovemberPromo(),
+    getBlackNovemberPromo().catch(() => ({ ...defaultBlackNovemberPromo(), enabled: false })),
+    readOffer("christmas"),
+    readOffer("january"),
     getHomepagePresentation(),
     readHeroLibrary(),
     getHomepageFeedback(),
@@ -63,6 +68,8 @@ export default async function Home() {
   return (
     <div className="home-page space-y-12 pb-6 sm:space-y-16">
       {isBlackNovemberActive(promo) ? <BlackNovemberCard promo={promo} /> : null}
+      {isBlackNovemberActive(christmas) ? <ChristmasOfferCard promo={christmas} /> : null}
+      {isBlackNovemberActive(january) ? <JanuaryOfferCard promo={january} /> : null}
       <section className="landing-hero relative overflow-visible px-5 py-8 sm:px-10 sm:py-12 lg:px-12">
         <HeroScene motion={homepageHeader.photoMotion} photos={heroPhotos} />
         <div className="relative z-10 grid gap-8">

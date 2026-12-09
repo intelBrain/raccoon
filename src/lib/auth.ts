@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { cache } from "react";
 import { Prisma } from "@prisma/client";
 import { prisma } from "./db";
+import { assignAccountCode } from "./account-id.ts";
 import { hashEquals, hashPassword, otpCode, randomToken, sha256, verifyPassword } from "./crypto";
 import { can, type Permission } from "./rbac";
 import { parseJson } from "./json";
@@ -128,6 +129,16 @@ async function createSession(userId: string, meta?: { ip?: string; userAgent?: s
     },
   });
   await client.user.update({ where: { id: userId }, data: { lastLoginAt: new Date() } });
+  await client.auditLog.create({
+    data: {
+      action: "auth.login",
+      entity: "User",
+      entityId: userId,
+      userId,
+      ip: meta?.ip?.split(",")[0]?.trim() || null,
+      metadata: "{}",
+    },
+  });
   return token;
 }
 
@@ -146,7 +157,20 @@ export async function clearSessionCookie() {
   const store = await cookies();
   const token = store.get(COOKIE)?.value;
   if (token) {
-    await prisma.session.deleteMany({ where: { tokenHash: sha256(token) } });
+    const tokenHash = sha256(token);
+    const session = await prisma.session.findUnique({ where: { tokenHash }, select: { userId: true } });
+    if (session) {
+      await prisma.auditLog.create({
+        data: {
+          action: "auth.logout",
+          entity: "User",
+          entityId: session.userId,
+          userId: session.userId,
+          metadata: "{}",
+        },
+      });
+    }
+    await prisma.session.deleteMany({ where: { tokenHash } });
   }
   store.delete(COOKIE);
 }
@@ -160,6 +184,7 @@ export const currentUser = cache(async function currentUser() {
     include: { user: { include: { seeker: true, employer: true, wallet: true } } },
   });
   if (!session || session.expiresAt < new Date() || session.user.deletedAt || session.user.status !== "active") return null;
+  if (!session.user.accountCode) session.user.accountCode = await assignAccountCode(prisma, session.user.id);
   return session.user;
 });
 

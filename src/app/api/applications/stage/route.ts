@@ -7,6 +7,7 @@ import { isApplicationStage } from "@/lib/application-policy";
 import { awardDecision } from "@/lib/award";
 import { jobPayMinor } from "@/lib/direct-connect-fee-policy";
 import { openSuccessFee } from "@/lib/success-fee";
+import { closeAwardedJob } from "@/lib/readvertise";
 
 function adminReturn(value: FormDataEntryValue | null) {
   if (typeof value !== "string") return "/admin";
@@ -49,6 +50,7 @@ export async function POST(request: NextRequest) {
       });
     }
   }
+  if (stage === "hired") await closeAwardedJob(application.jobId, user.id);
   await notify(application.seekerId, "Pipeline update", `Your application is now ${stage}.`, "email");
   await audit("application.stage", "Application", id, user.id, { stage });
   return redirectToPath(home);

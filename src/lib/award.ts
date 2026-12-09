@@ -1,3 +1,4 @@
+import { getDirectConnectOffer } from "./direct-connect-fee";
 import { prisma } from "./db";
 import { parseJson } from "./json";
 import { hasSampleProject } from "./profile-policy";
@@ -38,7 +39,7 @@ export async function paidConnectFor(seekerId: string, target: { jobId?: string;
 }
 
 export async function awardDecision(seekerId: string, target: { jobId?: string; projectId?: string }) {
-  const [user, paidDirectConnect] = await Promise.all([
+  const [user, paidDirectConnect, offer] = await Promise.all([
     prisma.user.findUnique({
       where: { id: seekerId },
       select: {
@@ -47,6 +48,7 @@ export async function awardDecision(seekerId: string, target: { jobId?: string; 
       },
     }),
     paidConnectFor(seekerId, target),
+    getDirectConnectOffer(),
   ]);
-  return awardFromProfile(user?.seeker, paidDirectConnect, user?.kycStatus);
+  return awardFromProfile(user?.seeker, paidDirectConnect || !offer.enabled, user?.kycStatus);
 }

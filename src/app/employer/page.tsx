@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { currentUser, isPlatformAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { ExcelExport } from "@/components/excel-export";
 import { Button, Card, Field } from "@/components/ui";
 import { VerifiedBadge } from "@/components/verified-badge";
 import { parseJson } from "@/lib/json";
@@ -27,6 +28,7 @@ import { getContactEmails } from "@/lib/contacts";
 import { ratingForUser } from "@/lib/platform-feedback";
 import { XAnalytics } from "@/components/x-analytics";
 import { activityChart, breakdownRows } from "@/lib/workspace-analytics";
+import { canReadvertiseJob, canReadvertiseProject, jobIsListed } from "@/lib/listing-visibility";
 
 export const dynamic = "force-dynamic";
 
@@ -92,7 +94,7 @@ export default async function EmployerHome({
     if (status === "closed") return "is-neutral";
     return "is-pending";
   }
-  const liveJobs = jobs.filter((job) => job.status === "open").length;
+  const liveJobs = jobs.filter((job) => jobIsListed({ status: job.status, deletedAt: job.deletedAt, hired: job.applications.some((item) => item.stage === "hired") })).length;
   const totalViews = jobs.reduce((total, job) => total + job.views, 0);
   const activeProject = employerProjects.find((project) => project.status === "open" || project.status === "accepted" || project.status === "in_progress");
   const nextStep = activeProject
@@ -116,6 +118,7 @@ export default async function EmployerHome({
       <header className="workspace-hero">
         <p className="text-sm text-slate-500">
           Your business{user.employer?.companyName ? ` · ${user.employer.companyName}` : ""}
+          {user.accountCode ? <span className="account-id">Account ID {user.accountCode}</span> : null}
         </p>
         <h1 className="mt-1 flex flex-wrap items-center gap-2 text-3xl font-semibold tracking-tight">
           {nextStep.label}
@@ -140,7 +143,7 @@ export default async function EmployerHome({
         <Link href="#post-job">Post a job</Link>
         <Link href="#employer-performance">Roles</Link>
         <Link href="#employer-analytics">Analytics</Link>
-        {user.role === "employer" ? <a download href="/api/reports/employer?format=xlsx">Excel</a> : null}
+        {user.role === "employer" ? <ExcelExport scope="employer" /> : null}
         {user.role === "employer" ? <a download href="/api/reports/employer?format=pdf">PDF</a> : null}
       </nav>
       {query.money === "saved" ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Escrow account saved.</p> : null}
@@ -161,6 +164,7 @@ export default async function EmployerHome({
       {query.recruitmentError ? <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{query.recruitmentError}</p> : null}
       {query.task ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Recruitment step updated successfully.</p> : null}
       {query.job === "posted" ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">Your job is live and accepting applications.</p> : null}
+      {query.job === "readvertised" ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">A new public listing is open with the same details.</p> : null}
       {query.jobsImported ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{query.jobsImported} jobs imported and published.</p> : null}
       {user.role === "employer" ? (
         <section className="dashboard-group" aria-labelledby="employer-company-title">
@@ -188,7 +192,8 @@ export default async function EmployerHome({
               {employerProjects.map((project) => {
                 const status = asProjectStatus(project.status);
                 return (
-                <Link key={project.id} href={project.acceptedSeekerId ? `/projects/${project.slug}/workspace` : `/projects/${project.slug}`} className="scan-row">
+                <div key={project.id} className="scan-row">
+                <Link href={project.acceptedSeekerId ? `/projects/${project.slug}/workspace` : `/projects/${project.slug}`} className="contents">
                   <span className="scan-row-main">
                     <span className="scan-row-title">{project.title}</span>
                     <span className="scan-row-meta">{formatProjectMoney(project.budgetMinor, project.currency)} · {project._count.applications} applicants</span>
@@ -209,6 +214,13 @@ export default async function EmployerHome({
                     {project.escrow ? <span className={`status-badge ${escrowTone(asEscrowStatus(project.escrow.status))}`}>{escrowStatusLabel(asEscrowStatus(project.escrow.status))}</span> : null}
                   </span>
                 </Link>
+                {canReadvertiseProject(project) ? (
+                  <form action="/api/projects/readvertise" method="post">
+                    <input type="hidden" name="projectId" value={project.id} />
+                    <button className="row-submit" type="submit">Advertise again</button>
+                  </form>
+                ) : null}
+                </div>
                 );
               })}
             </div>
@@ -225,7 +237,7 @@ export default async function EmployerHome({
         <h2 id="employer-analytics-title" className="dashboard-group-title">Analytics</h2>
         <XAnalytics
           chartId="employer-analytics-chart"
-          title="Hiring, last 14 days"
+          title="Hiring"
           points={businessActivity.points}
           metrics={[
             ...businessActivity.metrics,
@@ -250,10 +262,10 @@ export default async function EmployerHome({
         {jobs.length ? (
           <div className="mt-4 divide-y divide-slate-200">
             {jobs.map((job) => (
+              <div key={job.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
               <Link
-                key={job.id}
                 href={`/jobs/${job.slug}`}
-                className="flex flex-wrap items-center justify-between gap-3 py-4 transition hover:text-emerald-700"
+                className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3 transition hover:text-emerald-700"
               >
                 <span>
                   <span className="block font-semibold">{job.title}</span>
@@ -264,6 +276,13 @@ export default async function EmployerHome({
                   <span><strong>{job.applications.length.toLocaleString()}</strong> <span className="text-slate-500">applicants</span></span>
                 </span>
               </Link>
+              {canReadvertiseJob({ status: job.status, deletedAt: job.deletedAt, hired: job.applications.some((item) => item.stage === "hired") }) ? (
+                <form action="/api/jobs/readvertise" method="post">
+                  <input type="hidden" name="jobId" value={job.id} />
+                  <button className="row-submit" type="submit">Advertise again</button>
+                </form>
+              ) : null}
+              </div>
             ))}
           </div>
         ) : (

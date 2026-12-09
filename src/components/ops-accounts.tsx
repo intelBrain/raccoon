@@ -7,13 +7,12 @@ import { prisma } from "@/lib/db";
 import { opsQuery, opsRange } from "@/lib/ops-board";
 import { formatProjectMoney } from "@/lib/project-loop";
 import { XAnalytics } from "@/components/x-analytics";
-import { dailyTrend, metricFromSeries, trendWindowStart } from "@/lib/x-analytics";
+import { TREND_YEAR_DAYS, dailyTrend, metricFromSeries, trendWindowStart } from "@/lib/x-analytics";
 
 const PATH = "/admin/departments/accounting";
 
 export async function AccountsDashboard({
   name,
-  viewerDepartment,
   query,
 }: {
   name: string;
@@ -28,16 +27,16 @@ export async function AccountsDashboard({
     where: {
       deletedAt: null,
       role: { in: ["seeker", "employer"] },
-      OR: [{ email: { contains: q } }, { name: { contains: q } }, { id: q }],
+      OR: [{ email: { contains: q } }, { name: { contains: q } }, { id: q }, { accountCode: q }],
     },
-    select: { id: true, name: true, email: true, role: true, status: true },
+    select: { id: true, accountCode: true, name: true, email: true, role: true, status: true },
     orderBy: { createdAt: "desc" },
     take: 20,
   }) : [];
   const selected = userId ? await prisma.user.findFirst({
     where: { id: userId, deletedAt: null, role: { in: ["seeker", "employer"] } },
     select: {
-      id: true, name: true, email: true, role: true, status: true,
+      id: true, accountCode: true, name: true, email: true, role: true, status: true,
       wallet: { select: { id: true, balance: true, currency: true, ledger: { orderBy: { createdAt: "desc" }, take: 8 } } },
       subscriptions: { select: { id: true, plan: true, status: true, renewsAt: true }, orderBy: { createdAt: "desc" }, take: 5 },
       payments: {
@@ -53,13 +52,13 @@ export async function AccountsDashboard({
     orderBy: { createdAt: "desc" },
     take: 12,
   });
-  const trendStart = trendWindowStart(14);
+  const trendStart = trendWindowStart(TREND_YEAR_DAYS);
   const recentPayments = await prisma.payment.findMany({
     where: { createdAt: { gte: trendStart } },
     select: { createdAt: true, status: true, reviewStatus: true },
   });
-  const paymentTrend = dailyTrend(recentPayments.map((row) => row.createdAt), 14);
-  const flaggedTrend = dailyTrend(recentPayments.filter((row) => row.status === "failed" || row.reviewStatus === "suspended").map((row) => row.createdAt), 14);
+  const paymentTrend = dailyTrend(recentPayments.map((row) => row.createdAt), TREND_YEAR_DAYS);
+  const flaggedTrend = dailyTrend(recentPayments.filter((row) => row.status === "failed" || row.reviewStatus === "suspended").map((row) => row.createdAt), TREND_YEAR_DAYS);
   const invoices = await prisma.auditLog.findMany({
     where: { action: "accounts.invoice.issued" },
     orderBy: { createdAt: "desc" },
@@ -69,7 +68,7 @@ export async function AccountsDashboard({
 
   return (
     <OpsShell
-      role={viewerDepartment ? "Accounts" : "Platform Admin · Accounts"}
+      role="Accounts"
       name={name}
       action={PATH}
       query={q}
@@ -135,7 +134,7 @@ export async function AccountsDashboard({
             <tbody>
               {accounts.map((account) => (
                 <tr key={account.id}>
-                  <td>{account.name}<span className="ops-muted">{account.email}</span></td>
+                  <td>{account.name}<span className="ops-muted">{account.email}</span>{account.accountCode ? <span className="account-id">{account.accountCode}</span> : null}</td>
                   <td>{account.role}</td>
                   <td><StatusPill tone={account.status === "active" ? "good" : "issue"}>{account.status}</StatusPill></td>
                   <td><Link href={opsQuery(PATH, { q, range }, { user: account.id })}>Open</Link></td>
@@ -150,7 +149,7 @@ export async function AccountsDashboard({
           <>
             <div>
               <h2>{selected.name}</h2>
-              <p className="ops-note">{selected.email} · {selected.role} · {selected.status}</p>
+              <p className="ops-note">{selected.email} · {selected.role} · {selected.status}{selected.accountCode ? ` · Account ID ${selected.accountCode}` : ""}</p>
               <p className="ops-note">Wallet {selected.wallet ? formatProjectMoney(selected.wallet.balance, selected.wallet.currency) : "none"}</p>
               <h3>Payments</h3>
               {selected.payments.length === 0 ? <AdminEmpty>No payments.</AdminEmpty> : (

@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { currentUser, isPlatformAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { ExcelExport } from "@/components/excel-export";
 import { Badge, Button, Card, Field } from "@/components/ui";
 import { VerifiedBadge } from "@/components/verified-badge";
 import { parseJson } from "@/lib/json";
@@ -30,6 +31,7 @@ import { EscrowMoneyAccounts } from "@/components/escrow-rail-fields";
 import { readEscrowMoney } from "@/lib/escrow-rails";
 import { XAnalytics } from "@/components/x-analytics";
 import { activityChart, breakdownRows } from "@/lib/workspace-analytics";
+import { openJobWhere } from "@/lib/listing-visibility";
 
 export const dynamic = "force-dynamic";
 
@@ -171,8 +173,7 @@ export default async function SeekerHome({
   const firstJobs = pathways.firstJobs && publicProjects.length >= 1 && publicProjects.length <= 2
     ? await prisma.job.findMany({
         where: {
-          status: "open",
-          deletedAt: null,
+          ...openJobWhere,
           OR: [{ openToFirstProject: true }, { experienceLevel: { in: ["intern", "junior"] } }],
         },
         select: { id: true, slug: true, title: true, experienceLevel: true },
@@ -212,7 +213,7 @@ export default async function SeekerHome({
   return (
     <div className="seeker-workspace dashboard-page">
       <header className="workspace-hero">
-        <p className="text-sm text-slate-500">Your work</p>
+        <p className="text-sm text-slate-500">Your work{user.accountCode ? <span className="account-id">Account ID {user.accountCode}</span> : null}</p>
         <h1 className="mt-1 flex flex-wrap items-center gap-2 text-3xl font-semibold tracking-tight">
           <span>{nextStep.label}</span>
           {verified ? <VerifiedBadge /> : null}
@@ -242,7 +243,7 @@ export default async function SeekerHome({
         <Link href="#seeker-profile">Profile</Link>
         <Link href="#seeker-analytics">Analytics</Link>
         <Link href="#seeker-inbox">Inbox</Link>
-        {user.role === "seeker" ? <a download href="/api/reports/seeker?format=xlsx">Excel</a> : null}
+        {user.role === "seeker" ? <ExcelExport scope="seeker" /> : null}
         {user.role === "seeker" ? <a download href="/api/reports/seeker?format=pdf">PDF</a> : null}
       </nav>
       {user.role === "seeker" ? <EscrowMoneyAccounts {...readEscrowMoney(user.attributes)} /> : null}
@@ -650,7 +651,7 @@ export default async function SeekerHome({
         <h2 id="seeker-analytics-title" className="dashboard-group-title">Analytics</h2>
         <XAnalytics
           chartId="seeker-analytics-chart"
-          title="Your last 14 days"
+          title="Your year"
           points={talentActivity.points}
           metrics={[
             ...talentActivity.metrics,

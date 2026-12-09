@@ -19,6 +19,10 @@ export function skillKeys(skills: string[]) {
   return keys;
 }
 
+export function directConnectSort(leftPaid: boolean, rightPaid: boolean) {
+  return Number(rightPaid) - Number(leftPaid);
+}
+
 export function matchScore(profileSkills: string[], jobSkills: string[], resumeText = ""): number {
   const profile = skillKeys(profileSkills);
   const job = [...new Set(jobSkills.map((s) => s.toLowerCase()))];

@@ -38,8 +38,8 @@ export default async function AdminDepartmentsPage() {
   return (
     <main className="fl-app fl-directory">
       <header className="fl-bar">
-        <FlBrand title="Departments" detail={DEPARTMENTS.find((item) => item.id === user.department)?.name ?? "Platform Admin"} />
-        <FlUser name={user.name} />
+        <FlBrand title="Departments" detail={DEPARTMENTS.find((item) => item.id === user.department)?.name ?? "CTO"} />
+        <FlUser name={isPlatformAdmin(user) ? "CTO" : user.name} />
       </header>
       <div className="fl-directory-main">
       <header className="fl-page-head">

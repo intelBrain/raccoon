@@ -133,7 +133,7 @@ async function main() {
       salaryMax: 480000,
       currency: "KES",
       experienceLevel: "mid",
-      descriptionMd: "Operate card, Binance Pay, and M-Pesa rails. Webhooks, retries, and dispute ops.",
+      descriptionMd: "Operate card checkout and reconciliation. Webhooks, retries, and dispute ops.",
     },
     {
       title: "Product Designer",

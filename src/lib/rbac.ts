@@ -17,6 +17,8 @@ export const PERMISSIONS = {
   "users:delete": ["admin"],
   "platform:fees": ["admin"],
   "fees:direct-connect": ["admin"],
+  "fees:subscription": ["admin"],
+  "site:promos": ["admin"],
   "portfolio:revoke": ["admin"],
   "departments:read": ["admin"],
   "departments:workspace": ["admin"],
@@ -58,6 +60,8 @@ const DEPARTMENT_PERMISSIONS: Partial<Record<Permission, readonly string[]>> = {
   "guide:edit": ["human-resources"],
   "site:feedback": ["human-resources"],
   "fees:direct-connect": ["human-resources", "finance", "accounting"],
+  "fees:subscription": ["human-resources"],
+  "site:promos": ["human-resources"],
   "pathways:manage": ["human-resources"],
 };
 

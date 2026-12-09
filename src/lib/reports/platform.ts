@@ -1,6 +1,8 @@
 import type { Prisma } from "@prisma/client";
+import { ensureAccountCodes } from "../account-id.ts";
 import { prisma } from "../db.ts";
 import { platformAnalytics } from "../platform-analytics.ts";
+import { COMPANY_LETTERHEAD, reportTitle } from "./letterhead.ts";
 import type { Report } from "./render";
 
 type Sheet = Report["sheets"][number];
@@ -11,7 +13,7 @@ async function ledgerSheets(db: Prisma.TransactionClient, end: Date): Promise<Sh
     select: {
       id: true, providerRef: true, provider: true, method: true, status: true, reviewStatus: true,
       amountMinor: true, currency: true, connectionId: true, userId: true, createdAt: true, updatedAt: true,
-      user: { select: { name: true, email: true } },
+      user: { select: { name: true, email: true, accountCode: true } },
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
@@ -34,18 +36,19 @@ async function ledgerSheets(db: Prisma.TransactionClient, end: Date): Promise<Sh
         });
       }) },
     { name: "Payment ledger", columns: ["Payment ID", "Provider reference", "Provider", "Method", "Payment status",
-      "Review status", "Amount (minor units)", "Currency", "User ID", "User name", "User email", "Connection ID", "Created at (UTC)", "Updated at (UTC)"],
+      "Review status", "Amount (minor units)", "Currency", "Account ID", "User name", "User email", "Connection ID", "Created at (UTC)", "Updated at (UTC)"],
       rows: payments.map(p => [p.id, p.providerRef, p.provider, p.method, p.status, p.reviewStatus,
-        p.amountMinor, p.currency, p.userId, p.user.name, p.user.email, p.connectionId, p.createdAt, p.updatedAt]) },
+        p.amountMinor, p.currency, p.user.accountCode, p.user.name, p.user.email, p.connectionId, p.createdAt, p.updatedAt]) },
   ];
 }
 
 export async function platformReport(scope: "operations" | "payments", generatedAt: Date): Promise<Report> {
+  await ensureAccountCodes(prisma);
   // Use one database snapshot so summaries and detail rows reconcile during concurrent writes.
   return prisma.$transaction(async (db): Promise<Report> => {
     const ledger = await ledgerSheets(db, generatedAt);
     if (scope === "payments") {
-      return { title: "Full payment ledger", generatedAt, sheets: ledger };
+      return { title: reportTitle(scope), generatedAt, letterhead: COMPANY_LETTERHEAD, sheets: ledger };
     }
 
     const [a, flags, audits] = await Promise.all([
@@ -53,7 +56,7 @@ export async function platformReport(scope: "operations" | "payments", generated
       db.featureFlag.findMany({ orderBy: { key: "asc" } }),
       db.auditLog.findMany({ where: { createdAt: { lte: generatedAt } }, orderBy: [{ createdAt: "desc" }, { id: "asc" }] }),
     ]);
-    return { title: "Platform operations", generatedAt, sheets: [
+    return { title: reportTitle(scope), generatedAt, letterhead: COMPANY_LETTERHEAD, sheets: [
       { name: "Operations overview", columns: ["Metric", "Value"], rows: [
         ["Generated at / inclusive period end (UTC)", generatedAt],
         ["Today starts (UTC)", a.periods.today],
@@ -75,8 +78,8 @@ export async function platformReport(scope: "operations" | "payments", generated
       { name: "All tracked events", columns: ["Event", "Count"], rows: a.eventBreakdown.map(r => [r.name, r.count]) },
       { name: "Revenue by currency", columns: ["Currency", "Succeeded amount (minor units)", "Successful transactions"],
         rows: a.revenue.map(r => [r.currency, r.amountMinor, r.transactions]) },
-      { name: "User accounts", columns: ["User ID", "Name", "Email", "Role", "Department", "Status", "KYC status", "Wallet balance (minor units)", "Wallet currency", "Created at (UTC)", "Last login (UTC)"],
-        rows: a.users.map(u => [u.id, u.name, u.email, u.role, u.department, u.status, u.kycStatus, u.wallet?.balance ?? null, u.wallet?.currency ?? null, u.createdAt, u.lastLoginAt]) },
+      { name: "User accounts", columns: ["Account ID", "Name", "Email", "Role", "Department", "Status", "KYC status", "Wallet balance (minor units)", "Wallet currency", "Created at (UTC)", "Last login (UTC)"],
+        rows: a.users.map(u => [u.accountCode, u.name, u.email, u.role, u.department, u.status, u.kycStatus, u.wallet?.balance ?? null, u.wallet?.currency ?? null, u.createdAt, u.lastLoginAt]) },
       { name: "Feature flags", columns: ["Flag ID", "Key", "Enabled", "Payload"], rows: flags.map(f => [f.id, f.key, f.enabled, f.payload]) },
       ...ledger,
       { name: "Audit activity", columns: ["Audit ID", "Action", "Entity", "Entity ID", "Actor user ID", "IP address", "Metadata", "Created at (UTC)"],

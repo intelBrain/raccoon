@@ -8,7 +8,7 @@ import { LEGAL_DOCUMENTS } from "@/lib/legal-content-settings";
 import { parseJson } from "@/lib/json";
 import { opsQuery } from "@/lib/ops-board";
 import { XAnalytics } from "@/components/x-analytics";
-import { dailyTrend, metricFromSeries, trendWindowStart } from "@/lib/x-analytics";
+import { TREND_YEAR_DAYS, dailyTrend, metricFromSeries, trendWindowStart } from "@/lib/x-analytics";
 
 const PATH = "/admin/departments/legal";
 
@@ -21,7 +21,6 @@ const CONSEQUENCES: Record<string, string> = {
 
 export async function LegalDashboard({
   name,
-  viewerDepartment,
   query,
 }: {
   name: string;
@@ -74,18 +73,18 @@ export async function LegalDashboard({
     take: 12,
     select: { id: true, createdAt: true, action: true, entityId: true },
   });
-  const trendStart = trendWindowStart(14);
+  const trendStart = trendWindowStart(TREND_YEAR_DAYS);
   const recentDisputes = await prisma.dispute.findMany({
     where: { createdAt: { gte: trendStart } },
     select: { createdAt: true, status: true },
   });
-  const disputeTrend = dailyTrend(recentDisputes.map((row) => row.createdAt), 14);
-  const openTrend = dailyTrend(recentDisputes.filter((row) => row.status === "open").map((row) => row.createdAt), 14);
+  const disputeTrend = dailyTrend(recentDisputes.map((row) => row.createdAt), TREND_YEAR_DAYS);
+  const openTrend = dailyTrend(recentDisputes.filter((row) => row.status === "open").map((row) => row.createdAt), TREND_YEAR_DAYS);
   const highRisk = disputes.filter((item) => item.status === "open" && item.project.status !== "cancelled").length;
 
   return (
     <OpsShell
-      role={viewerDepartment ? "Legal" : "Platform Admin · Legal"}
+      role="Legal"
       name={name}
       action={PATH}
       query={q}

@@ -85,7 +85,11 @@ test("platform exports reconcile across UTC boundaries, deleted records, currenc
     assert.ok(detail.every(r => r[12] instanceof Date));
     assert.equal(rows(ops, "Audit activity").length, 13);
     assert.equal(rows(ops, "Feature flags")[0][2], true);
-    assert.deepEqual(rows(ops, "User accounts").map(r => r[0]), ["s", "e"]);
+    const listed = await db.user.findMany({ where: { id: { in: ["s", "e"] } }, select: { id: true, accountCode: true } });
+    const accountCode = (id: string) => listed.find((row) => row.id === id)?.accountCode;
+    assert.match(accountCode("s") ?? "", /^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{12}$/);
+    assert.deepEqual(rows(ops, "User accounts").map(r => r[0]), [accountCode("s"), accountCode("e")]);
+    assert.equal(ops.letterhead?.name, "Raccoon Technology Limited");
   } finally {
     await db.$disconnect();
   }

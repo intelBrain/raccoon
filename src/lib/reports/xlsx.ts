@@ -1,10 +1,11 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import ExcelJS from "exceljs";
+import { COMPANY_LETTERHEAD, letterheadLogo } from "./letterhead.ts";
+import { qrPng, signatureCode, signatureMark } from "./qr.ts";
 import type { Report } from "./render.ts";
 
-const HEADER_FILLS = ["D7EDE8", "D9E4F8", "E8DFF8", "F8E8D4", "F8DDE6", "D6EAF5", "E0E4F8", "D8F0E6"];
-const HEADER_FONT = "1F2937";
+const HEADER_FILLS = ["1492E6", "0B3A5B", "1F6F8B", "24516B", "12344D", "0E4D6C", "1B4F72", "16324F"];
+const HEADER_FONT = "FFFFFF";
+const GRID = "E6E6E6";
 const GROWING = { fill: "E8F6EE", font: "166534" };
 const DECLINING = { fill: "FCE8EF", font: "9D174D" };
 const WAITING = { fill: "FFF6E8", font: "92400E" };
@@ -58,21 +59,41 @@ function fill(argb: string): ExcelJS.Fill {
   return { type: "pattern", pattern: "solid", fgColor: { argb: `FF${argb}` } };
 }
 
+function headerText(value: string) {
+  return value.replaceAll("&", "&&");
+}
+
 export async function xlsx(report: Report): Promise<Uint8Array> {
   const workbook = new ExcelJS.Workbook();
-  const letterhead = workbook.addWorksheet("Letterhead");
-  const logoFile = [join(process.cwd(), "public", "raccoon-logo.png"), join(process.cwd(), "public", "raccoon-icon.png")].find((path) => existsSync(path));
-  if (logoFile) {
-    const image = workbook.addImage({ buffer: readFileSync(logoFile) as unknown as ExcelJS.Buffer, extension: "png" });
-    letterhead.addImage(image, { tl: { col: 0, row: 0 }, ext: { width: 72, height: 72 } });
+  const letterhead = report.letterhead ?? COMPANY_LETTERHEAD;
+  const code = signatureCode(report.verifyUrl);
+  const sheet = workbook.addWorksheet("Letterhead", { views: [{ showGridLines: false }], properties: { tabColor: { argb: "FFE4B23C" } } });
+  const logoFile = letterheadLogo();
+  sheet.getRow(1).height = 8;
+  for (let column = 1; column <= 8; column += 1) sheet.getCell(1, column).fill = fill("E4B23C");
+  for (let row = 2; row <= 8; row += 1) {
+    sheet.getRow(row).height = row === 2 ? 36 : row === 4 ? 28 : 18;
+    for (let column = 1; column <= 8; column += 1) sheet.getCell(row, column).fill = fill("071E33");
   }
-  letterhead.getCell("C2").value = "Raccoon Inc.";
-  letterhead.getCell("C2").font = { bold: true, size: 18, color: { argb: "FF1F2937" } };
-  letterhead.getCell("C3").value = report.title;
-  letterhead.getCell("C4").value = `Generated ${report.generatedAt.toISOString()}`;
-  letterhead.getCell("C5").value = report.signature ? `Electronically signed · HMAC-SHA256 · ${report.signature}` : "Unsigned";
-  letterhead.getColumn(3).width = 88;
-  workbook.creator = "Raccoon";
+  const paint = (address: string, value: string, size: number, color: string, bold = false) => {
+    const cell = sheet.getCell(address);
+    cell.value = value;
+    cell.font = { bold, size, color: { argb: color }, name: "Calibri" };
+  };
+  paint("C3", letterhead.detail.toUpperCase(), 10, "FFF3D48A", true);
+  paint("C4", letterhead.name, 22, "FFFFFFFF", true);
+  paint("C5", report.title, 14, "FFFFFFFF", true);
+  paint("C6", report.generatedAt.toISOString(), 11, "FFD6E8F5");
+  paint("F5", code ? `Electronic signature\n${code}` : "Electronic signature", 12, "FFE4B23C", true);
+  sheet.getCell("F5").alignment = { vertical: "middle", wrapText: true, horizontal: "right" };
+  [10, 10, 42, 28, 24, 22, 16, 18].forEach((width, index) => { sheet.getColumn(index + 1).width = width; });
+  if (logoFile) {
+    const logo = workbook.addImage({ buffer: logoFile.bytes as unknown as ExcelJS.Buffer, extension: "png" });
+    sheet.addImage(logo, { tl: { col: 2.05, row: 1.12 }, ext: { width: 148, height: 34 } });
+  }
+  const qr = workbook.addImage({ buffer: await qrPng(signatureMark({ ...report, name: letterhead.name }), { on: "dark" }) as unknown as ExcelJS.Buffer, extension: "png" });
+  sheet.addImage(qr, { tl: { col: 6.15, row: 2.15 }, ext: { width: 96, height: 96 } });
+  workbook.creator = letterhead.name;
   workbook.created = report.generatedAt;
   workbook.title = report.title;
   const names = new Set<string>();
@@ -88,11 +109,17 @@ export async function xlsx(report: Report): Promise<Uint8Array> {
       properties: { tabColor: { argb: `FF${tab}` } },
     });
     const header = worksheet.addRow(headers);
-    header.height = 22;
+    header.height = 24;
     header.eachCell((cell) => {
       cell.font = { bold: true, color: { argb: `FF${HEADER_FONT}` }, name: "Calibri", size: 11 };
       cell.fill = fill(tab);
       cell.alignment = { vertical: "middle", wrapText: true };
+      cell.border = {
+        top: { style: "thin", color: { argb: `FF${tab}` } },
+        left: { style: "thin", color: { argb: `FF${GRID}` } },
+        bottom: { style: "thin", color: { argb: "FF0E76A8" } },
+        right: { style: "thin", color: { argb: `FF${GRID}` } },
+      };
     });
     body.forEach((row, rowIndex) => {
       const excelRow = worksheet.addRow([]);
@@ -128,7 +155,12 @@ export async function xlsx(report: Report): Promise<Uint8Array> {
           cell.alignment = { vertical: "top", wrapText: value.length > 48 };
         }
         cell.fill = fill(background);
-        cell.border = { bottom: { style: "thin", color: { argb: "FFE2E8F0" } } };
+        cell.border = {
+          top: { style: "thin", color: { argb: `FF${GRID}` } },
+          left: { style: "thin", color: { argb: `FF${GRID}` } },
+          bottom: { style: "thin", color: { argb: `FF${GRID}` } },
+          right: { style: "thin", color: { argb: `FF${GRID}` } },
+        };
       });
     });
     headers.forEach((label, index) => {
@@ -145,8 +177,8 @@ export async function xlsx(report: Report): Promise<Uint8Array> {
     };
     worksheet.pageSetup = { orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 };
     worksheet.headerFooter = {
-      oddHeader: `&L${report.title}&RGenerated ${report.generatedAt.toISOString()}`,
-      oddFooter: "&LDates and times are UTC&RPage &P of &N",
+      oddHeader: `&L${headerText(letterhead.name)}&C${headerText(report.title)}&R${report.generatedAt.toISOString()}`,
+      oddFooter: "&LElectronic signature&RPage &P of &N",
     };
   });
   return new Uint8Array(await workbook.xlsx.writeBuffer());

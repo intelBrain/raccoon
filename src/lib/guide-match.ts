@@ -26,7 +26,7 @@ export function isGuidePaymentQuestion(question: string) {
   const query = normalizeGuideText(question);
   const digits = query.replace(/[^\d]/g, "");
   const asksToPayAPhone = /\b(send money|phone number|paybill|till number)\b/.test(query) || /^(?:254)?0?7\d{8}$/.test(digits);
-  return asksToPayAPhone || /\b(pay(?:ment)?s?|fee|cost|price|refund|wallet|card|binance|crypto|checkout|mpesa|m-pesa)\b/.test(query);
+  return asksToPayAPhone || /\b(pay(?:ment)?s?|fee|cost|price|refund|wallet|card|checkout|mpesa|m-pesa)\b/.test(query);
 }
 
 function plainText(value: unknown, max: number): { error: string } | { text: string } {

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { currentUser } from "@/lib/auth";
-import { sanitizeClick } from "@/lib/audit-click";
+import { sanitizeClick, sanitizeView } from "@/lib/audit-click";
 import { prisma } from "@/lib/db";
 import { hasSameOrigin } from "@/lib/request-origin";
 
@@ -12,13 +12,14 @@ export async function POST(request: NextRequest) {
   } catch {
     return NextResponse.json({ error: "Invalid click trace." }, { status: 400 });
   }
-  const record = body && typeof body === "object" ? sanitizeClick(body as { path?: unknown; label?: unknown }) : null;
+  const payload = body && typeof body === "object" ? body as { path?: unknown; label?: unknown; kind?: unknown } : null;
+  const record = payload?.kind === "view" ? sanitizeView(payload ?? {}) : payload ? sanitizeClick(payload) : null;
   if (!record) return NextResponse.json({ ignored: true }, { status: 202 });
   const user = await currentUser();
   try {
     await prisma.auditLog.create({
       data: {
-        action: "ui.click",
+        action: record.kind === "view" ? "ui.view" : "ui.click",
         entity: "Navigation",
         entityId: record.path,
         userId: user?.id,

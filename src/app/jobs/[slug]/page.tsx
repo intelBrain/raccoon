@@ -10,7 +10,7 @@ import { getApplicationRequirements } from "@/lib/application-policy";
 import { hasCompletedBio } from "@/lib/profile-policy";
 import { isEmployerVerified } from "@/lib/verification";
 import { VerifiedBadge } from "@/components/verified-badge";
-import { getDirectConnectBaseFee } from "@/lib/direct-connect-fee";
+import { getDirectConnectOffer } from "@/lib/direct-connect-fee";
 import { CoverLetterField } from "@/components/cover-letter-field";
 import { responseWindowLabel } from "@/lib/response-window";
 import { EscrowRailFields } from "@/components/escrow-rail-fields";
@@ -47,7 +47,8 @@ export default async function JobDetail({
   const salary = job.salaryMin !== null || job.salaryMax !== null
     ? `${job.salaryMin?.toLocaleString() ?? "—"} – ${job.salaryMax?.toLocaleString() ?? "—"} ${job.currency}`
     : "Not specified";
-  const quote = applicationBaseQuote(await getDirectConnectBaseFee(), job.currency);
+  const directConnect = await getDirectConnectOffer();
+  const quote = directConnect.enabled ? applicationBaseQuote(directConnect.baseFeeMinor, job.currency) : null;
   const savedRole = user?.role === "seeker"
     ? await prisma.savedJob.findUnique({ where: { userId_jobId: { userId: user.id, jobId: job.id } }, select: { id: true } })
     : null;
@@ -81,7 +82,7 @@ export default async function JobDetail({
     ? getApplicationRequirements({
         hasCompletedBio: hasCompletedBio(user.seeker?.bio),
         hasUploadedCv: Boolean(user.seeker?.resumePath),
-        hasPaidConnection: Boolean(paidConnection),
+        hasPaidConnection: Boolean(paidConnection) || !directConnect.enabled,
       })
     : [];
   const applicationErrors: Record<string, string> = {
@@ -258,7 +259,7 @@ export default async function JobDetail({
             </Card>
             <Card>
               <h2 className="font-medium">Direct Connect</h2>
-              <p className="mt-2 text-sm text-slate-400">Pay the base fee. A platform admin confirms it, then you release it into the platform account. The application opens after that release. After you are hired and paid, you pay 5% of the posted pay.</p>
+              <p className="mt-2 text-sm text-slate-400">{directConnect.enabled ? "Pay to be shown first. The platform confirms it, then you release it. A 5% fee applies after you are hired." : "Direct Connect is off."}</p>
               {feeConnection?.status === "awaiting_confirmation" ? <p className="mt-3 text-sm text-amber-200">Fee received. Waiting for the platform to confirm it.</p> : null}
               {feeConnection?.status === "awaiting_release" ? (
                 <form className="mt-3" action="/api/connections/release" method="post">

@@ -14,6 +14,7 @@ declare module "pdfkit" {
     fontSize(size: number): this;
     fillColor(color: string): this;
     text(text: string, x?: number, y?: number, options?: TextOptions): this;
+    image(src: Buffer | string, x: number, y: number, options?: { fit?: [number, number]; width?: number; height?: number }): this;
     rect(x: number, y: number, width: number, height: number): this;
     roundedRect(x: number, y: number, width: number, height: number, radius: number): this;
     fill(color?: string): this;

@@ -9,6 +9,7 @@ datasource db {
 
 model User {
   id             String   @id @default(cuid())
+  accountCode    String?  @unique
   email          String   @unique
   phone          String?
   passwordHash   String
@@ -72,6 +73,7 @@ model User {
   platformFeedback PlatformFeedback?
   projectTeamMemberships ProjectTeamMember[]
   teamOutcomeCredits TeamOutcomeCredit[]
+  liveWorkbooks      LiveWorkbook[]
 }
 
 model Session {
@@ -744,4 +746,31 @@ model HeroPhoto {
   createdBy  String?
 
   @@index([kind, createdAt])
+}
+
+model ReportSignature {
+  id          String   @id
+  signature   String
+  title       String
+  letterhead  String
+  scope       String
+  generatedAt DateTime
+  ownerUserId String?
+  livePath    String?
+  createdAt   DateTime @default(now())
+  workbook    LiveWorkbook?
+}
+
+model LiveWorkbook {
+  id          String    @id
+  token       String    @unique
+  scope       String
+  ownerUserId String
+  signatureId String    @unique
+  createdAt   DateTime  @default(now())
+  revokedAt   DateTime?
+  owner       User      @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  signature   ReportSignature @relation(fields: [signatureId], references: [id], onDelete: Cascade)
+
+  @@index([ownerUserId, scope])
 }

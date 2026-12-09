@@ -4,6 +4,7 @@ import { currentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { parseJson } from "@/lib/json";
 import { matchReason, matchingSkillNames, rankOpenProjects, similarCompletedCount } from "@/lib/project-loop";
+import { openJobWhere, openProjectWhere } from "@/lib/listing-visibility";
 import { Button } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
@@ -29,7 +30,7 @@ export default async function ProjectsPage({
   const seekerSkills = parseJson<string[]>(user?.seeker?.skills ?? "[]", []);
   const [projects, applications, portfolioItems, jobs] = await Promise.all([
     prisma.project.findMany({
-      where: { status: "open" },
+      where: openProjectWhere,
       include: { employer: { include: { employer: true } } },
       orderBy: { createdAt: "desc" },
     }),
@@ -40,7 +41,7 @@ export default async function ProjectsPage({
       ? prisma.portfolioItem.findMany({ where: { seekerId: user.id, verificationRevoked: false }, select: { skills: true } })
       : Promise.resolve([]),
     prisma.job.findMany({
-      where: { status: "open", deletedAt: null },
+      where: openJobWhere,
       include: { employer: { include: { employer: true } } },
       orderBy: { createdAt: "desc" },
     }),

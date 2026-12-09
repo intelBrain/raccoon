@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { requireUser } from "@/lib/auth";
+import { audit, requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { parseJson } from "@/lib/json";
 import { parseChosenSkills } from "@/lib/skill-catalog";
@@ -20,6 +20,7 @@ export async function POST(request: NextRequest) {
       where: { userId: user.id },
       data: { skills: JSON.stringify(skills) },
     });
+    await audit("profile.skills", "SeekerProfile", user.id, user.id, { count: skills.length });
     return redirectToPath("/seeker?skills=saved#seeker-skills");
   } catch (error) {
     const message = error instanceof Error ? error.message : "";

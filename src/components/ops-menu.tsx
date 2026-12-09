@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { ExcelExport } from "@/components/excel-export";
 
-type Section = { href: string; label: string; download?: boolean };
+type Section = { href: string; label: string; download?: boolean; excel?: string };
 
 export function OpsMenu({ sections, label }: { sections: Section[]; label: string }) {
   const pathname = usePathname();
@@ -27,7 +28,9 @@ export function OpsMenu({ sections, label }: { sections: Section[]; label: strin
               : pathname === section.href;
           return (
             <li key={`${section.href}-${section.label}`}>
-              {section.download ? (
+              {section.excel ? (
+                <ExcelExport scope={section.excel} appearance="ops" />
+              ) : section.download ? (
                 <a href={section.href} download>{section.label}</a>
               ) : (
                 <Link href={section.href} aria-current={current ? "page" : undefined}>{section.label}</Link>

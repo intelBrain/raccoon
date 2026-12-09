@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { parseJson } from "@/lib/json";
 import { matchReason, matchingSkillNames, rankOpenProjects, similarCompletedCount } from "@/lib/project-loop";
 import { preferFirstProjects } from "@/lib/pathways";
+import { openProjectWhere } from "@/lib/listing-visibility";
 
 export async function SuggestedProjects({
   seekerSkills,
@@ -15,7 +16,7 @@ export async function SuggestedProjects({
   stage?: string;
 }) {
   const projects = await prisma.project.findMany({
-    where: { status: "open" },
+    where: openProjectWhere,
     select: { id: true, title: true, slug: true, skills: true, timeline: true, budgetMinor: true, currency: true, createdAt: true, experienceFit: true },
     orderBy: { createdAt: "desc" },
     take: 100,

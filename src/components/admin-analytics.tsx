@@ -1,3 +1,4 @@
+import { ExcelExport } from "@/components/excel-export";
 import { XAnalytics } from "@/components/x-analytics";
 import { metricFromSeries, type TrendPoint } from "@/lib/x-analytics";
 
@@ -32,9 +33,7 @@ export function AdminAnalytics() {
       <a className="admin-action-button" href="/api/reports/operations?format=pdf" download>
         <DownloadIcon /> Export PDF
       </a>
-      <a className="admin-action-button" href="/api/reports/operations?format=xlsx" download>
-        <SheetIcon /> Export Excel
-      </a>
+      <ExcelExport scope="operations" appearance="admin" />
     </>
   );
 }
@@ -112,6 +111,3 @@ function DownloadIcon() {
   return <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="h-4 w-4"><path d="M10 2v10m0 0 4-4m-4 4L6 8M3 13v4h14v-4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 }
 
-function SheetIcon() {
-  return <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="h-4 w-4"><path d="M4 2.75h8l4 4v10.5H4V2.75Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" /><path d="M12 2.75v4h4M7 10h6M7 13h6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>;
-}

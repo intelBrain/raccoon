@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chartIndex, dailyTrend, dayDelta, metricFromSeries, periodDelta, trendWindowStart } from "./x-analytics.ts";
+import { TREND_WINDOW_DAYS, TREND_YEAR_DAYS, chartIndex, dailyTrend, dayDelta, metricFromSeries, periodDelta, trendWindowStart, windowStart } from "./x-analytics.ts";
 
 test("period delta compares the latest half with the half before it", () => {
   assert.equal(periodDelta([1, 1, 1, 1, 2, 2, 2, 2]), 100);
@@ -51,6 +51,19 @@ test("day over day change is the selected day against the day before", () => {
   assert.equal(dayDelta([2, 4, 1], 2), -75);
   assert.equal(dayDelta([0, 3], 1), null);
   assert.equal(dayDelta([4, 0], 0), null);
+});
+
+test("a year of points opens on the latest 30 days and can move to the start", () => {
+  assert.equal(TREND_YEAR_DAYS, 365);
+  assert.equal(TREND_WINDOW_DAYS, 30);
+  const latest = windowStart(365, 365);
+  assert.equal(latest.span, 30);
+  assert.equal(latest.start, 335);
+  assert.equal(latest.end, 365);
+  const earlier = windowStart(365, latest.start - 10);
+  assert.equal(earlier.start, 325);
+  assert.equal(windowStart(365, -20).start, 0);
+  assert.equal(windowStart(12, 0).span, 12);
 });
 
 test("a series metric total matches its points", () => {

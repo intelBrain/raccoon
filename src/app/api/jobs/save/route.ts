@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireUser } from "@/lib/auth";
+import { audit, requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { hasSameOrigin, redirectToPath } from "@/lib/request-origin";
+import { openJobWhere } from "@/lib/listing-visibility";
 
 export const runtime = "nodejs";
 
@@ -31,10 +32,11 @@ export async function POST(request: NextRequest) {
     if (!jobId) return redirectToPath("/jobs?saved=missing");
     if (form.get("remove") === "1") {
       await prisma.savedJob.deleteMany({ where: { userId: user.id, jobId } });
+      await audit("job.unsave", "Job", jobId, user.id);
       return redirectToPath("/seeker?saved=role-removed#seeker-saved-roles");
     }
     const job = await prisma.job.findFirst({
-      where: { id: jobId, status: "open", deletedAt: null },
+      where: { id: jobId, ...openJobWhere },
       select: { id: true, slug: true },
     });
     if (!job) return redirectToPath("/jobs?saved=missing");
@@ -43,6 +45,7 @@ export async function POST(request: NextRequest) {
       create: { userId: user.id, jobId: job.id },
       update: {},
     });
+    await audit("job.save", "Job", job.id, user.id);
     const back = returnPath(form.get("back"), `/jobs/${job.slug}`);
     return redirectToPath(withSaved(back, "role"));
   } catch (error) {

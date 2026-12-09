@@ -8,9 +8,10 @@ import {
 import { type SocialLinks } from "@/lib/social-settings";
 import { SocialLinksEditor } from "@/components/social-links-editor";
 import { HomepageHeaderEditor } from "@/components/homepage-header-editor";
+import { OfferEditor } from "@/components/offer-editor";
 import { HeroPhotoManager } from "@/components/hero-photo-manager";
 import type { HomepageStatOverrides } from "@/lib/homepage-stats";
-import { DEFAULT_HOMEPAGE_COPY, DEFAULT_HOMEPAGE_HEADER, type HomepageCopy, type HomepageHeaderOverride } from "@/lib/homepage-header";
+import { type HomepageCopy, type HomepageHeaderOverride } from "@/lib/homepage-header";
 import type { HeroSlide, HiddenHeroPhoto } from "@/lib/hero-photos";
 
 function toLocalDateTime(value: string) {
@@ -21,6 +22,8 @@ function toLocalDateTime(value: string) {
 
 export function AdminSiteSettings({
   initialPromo,
+  christmas,
+  january,
   initialSocialLinks,
   homepageStats,
   liveHomepageStats,
@@ -30,6 +33,8 @@ export function AdminSiteSettings({
   hiddenHeroPhotos,
 }: {
   initialPromo: BlackNovemberPromo;
+  christmas: BlackNovemberPromo;
+  january: BlackNovemberPromo;
   initialSocialLinks: SocialLinks;
   homepageStats: HomepageStatOverrides;
   liveHomepageStats: HomepageStatOverrides;
@@ -88,27 +93,27 @@ export function AdminSiteSettings({
     <section id="platform-site-settings" className="admin-panel" aria-label="Homepage text">
       <h2>Homepage text</h2>
       <p className="admin-note">
-        Every public homepage line: the two promises, the heading, button labels, section titles, and short supporting lines. Plain text only. Leave a line blank to show the current default, including {DEFAULT_HOMEPAGE_COPY.promisePrimary}, {DEFAULT_HOMEPAGE_COPY.promiseSecondary}, and {DEFAULT_HOMEPAGE_HEADER}. Font style, size, alignment, and colour apply to the hero texts. Photo motion and text motion stay Playing or Still. Department admins cannot save this.
+        Homepage lines. A blank line keeps the default.
       </p>
       <div className="admin-stack">
         <HomepageHeaderEditor initial={homepageHeader} initialCopy={homepageCopy} />
       </div>
     </section>
-    <section className="admin-panel" aria-label="Homepage photos">
+    <section className="admin-panel" id="homepage-photos" aria-label="Homepage photos">
       <h2>Homepage photos</h2>
       <p className="admin-note">
-        These photos play one at a time on the public homepage. Add a JPEG, PNG, or WebP up to 4 MB and it joins the set. Remove a photo and it leaves the set. Built-in photos stay in the set until you remove them. Human Resources can manage this set as well.
+        JPEG, PNG, or WebP, up to 4 MB. They play one at a time.
       </p>
       <HeroPhotoManager initialSlides={heroSlides} initialHidden={hiddenHeroPhotos} />
     </section>
     <section className="admin-panel" aria-label="Homepage feedback">
       <h2>Homepage feedback</h2>
-      <p className="admin-note">The public count row is now feedback posts. Write them in Homepage feedback, above. Human Resources can edit the same posts.</p>
+      <p className="admin-note">Public feedback posts.</p>
     </section>
-    <section className="admin-panel" aria-label="Black November promotion">
+    <section className="admin-panel" id="promotion" aria-label="Black November promotion">
       <h2>Black November promotion</h2>
       <p className="admin-note">
-        Edit the home-page card and countdown. The introductory $19.99 cap applies to USD checkout only; the final quote is shown before payment.
+        Homepage card and countdown. The price is confirmed before payment.
       </p>
       <form className="admin-stack" onSubmit={savePromo}>
           <label className="admin-check">
@@ -144,9 +149,21 @@ export function AdminSiteSettings({
         {promoMessage ? <p className="admin-flash is-good" role="status">{promoMessage}</p> : null}
         {promoError ? <p className="admin-flash is-issue" role="alert">{promoError}</p> : null}
     </section>
-    <section className="admin-panel" aria-label="Raccoon social media">
+    <OfferEditor
+      offerId="christmas"
+      heading="Christmas offer"
+      note="Shows on the homepage while it is on and the date has not passed."
+      initial={christmas}
+    />
+    <OfferEditor
+      offerId="january"
+      heading="January offer"
+      note="Shows on the homepage while it is on and the date has not passed."
+      initial={january}
+    />
+    <section className="admin-panel" id="social" aria-label="Raccoon social media">
       <h2>Raccoon social media</h2>
-      <p className="admin-note">Add a public profile URL or handle, or remove one. A removed handle disappears from the footer. Links are checked against each platform before they appear.</p>
+      <p className="admin-note">Public profile links in the footer.</p>
       <div className="admin-stack">
         <SocialLinksEditor initialLinks={initialSocialLinks} />
       </div>

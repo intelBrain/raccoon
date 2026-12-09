@@ -46,8 +46,8 @@ const sections: LegalSection[] = [
         Where offered, an eligible Raccoon wallet balance may be debited and recorded in the wallet ledger.
         A wallet balance is an internal service ledger value, not a bank account, deposit, or investment,
         and is not represented as cash. Where configured, one-time card payments use Stripe Checkout and are
-        verified through signed Stripe webhooks. Direct Connect is the fee that opens the next step only after the payment matches the amount, currency, and payment reference. Binance Pay and M-Pesa STK push
-        are not available. Any sandbox checkout is a non-production simulation, not a real payment.
+        verified through signed Stripe webhooks. Direct Connect is the fee that opens the next step only after the payment matches the amount, currency, and payment reference. M-Pesa STK push
+        is not available. Any sandbox checkout is a non-production simulation, not a real payment.
       </p>
     ),
   },

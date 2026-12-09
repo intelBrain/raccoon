@@ -3,13 +3,16 @@ import { applicationBaseQuote } from "./direct-connect-fee-policy";
 import { startCheckout, type PaymentMethod } from "./payments/orchestrator";
 import { sendUserEmail } from "./email";
 import { notifyPaymentEvent } from "./notify";
-import { directConnectReceipt } from "./receipt";
+import { directConnectReceipt, receiptSerial } from "./receipt";
+import { issueCertificate } from "./reports/issue";
+import { letterheadLogo } from "./reports/letterhead";
+import { qrPng } from "./reports/qr";
 import { audit, track } from "./auth";
 import { randomToken } from "./crypto";
 import { refreshSeekerVerification } from "./verification";
 import { isWalletBalanceReconciled } from "./wallet-policy";
 import { parseJson } from "./json";
-import { getDirectConnectBaseFee } from "@/lib/direct-connect-fee";
+import { getDirectConnectOffer } from "@/lib/direct-connect-fee";
 import { completeSuccessFeePayment, failSuccessFeePayment } from "@/lib/success-fee";
 import { saveEscrowDestination } from "./escrow-accounts";
 import { destinationLabel, isEscrowRail, type EscrowDestination } from "./escrow-rails";
@@ -30,19 +33,49 @@ async function sendConnectionReceipt(connectionId: string) {
       },
     });
     if (!connection?.payment) return;
+    const paidAt = connection.paidAt ?? connection.payment.createdAt;
+    const title = connection.job?.title ?? connection.project?.title ?? "Direct Connect";
+    let verifyUrl: string | undefined;
+    let qr: Buffer | undefined;
+    try {
+      const certificate = await issueCertificate({
+        scope: "receipt",
+        title: `Receipt ${receiptSerial(connection.payment.id)}`,
+        ownerUserId: connection.seekerId,
+        generatedAt: paidAt,
+        payload: {
+          kind: "receipt",
+          paymentId: connection.payment.id,
+          payer: connection.seeker.name,
+          item: title,
+          amountMinor: connection.payment.amountMinor,
+          currency: connection.payment.currency,
+        },
+      });
+      verifyUrl = certificate.verifyUrl;
+      qr = await qrPng(verifyUrl, { on: "dark" });
+    } catch (error) {
+      console.error("Receipt was not signed", error instanceof Error ? error.message : "unknown");
+    }
     const receipt = directConnectReceipt({
       paymentId: connection.payment.id,
       payerName: connection.seeker.name,
-      title: connection.job?.title ?? connection.project?.title ?? "Direct Connect",
+      title,
       amountMinor: connection.payment.amountMinor,
       currency: connection.payment.currency,
-      paidAt: connection.paidAt ?? connection.payment.createdAt,
+      paidAt,
+      verifyUrl,
     });
+    const logo = letterheadLogo();
     await sendUserEmail({
       to: connection.seeker.email,
       subject: receipt.subject,
       text: receipt.text,
       html: receipt.html,
+      attachments: [
+        ...(qr ? [{ filename: "receipt-qr.png", content: qr, cid: "receipt-qr", contentType: "image/png" }] : []),
+        ...(logo ? [{ filename: "raccoon-logo.png", content: logo.bytes, cid: "receipt-logo", contentType: "image/png" }] : []),
+      ],
     });
   } catch (error) {
     console.error("Direct Connect receipt was not emailed", error instanceof Error ? error.message : "unknown");
@@ -108,14 +141,15 @@ export async function createDirectConnect(input: {
   destination?: EscrowDestination;
   tier?: "free" | "plus" | "pro";
 }) {
-  const [job, seeker, baseFeeMinor] = await Promise.all([
+  const [job, seeker, offer] = await Promise.all([
     prisma.job.findUnique({ where: { id: input.jobId } }),
     prisma.user.findUnique({
       where: { id: input.seekerId },
       include: { wallet: true },
     }),
-    getDirectConnectBaseFee(),
+    getDirectConnectOffer(),
   ]);
+  if (!offer.enabled) throw new Error("Direct Connect is not offered.");
   if (!job || job.deletedAt || job.status !== "open") {
     throw new Error("This job is no longer accepting Direct Connect requests.");
   }
@@ -123,7 +157,7 @@ export async function createDirectConnect(input: {
     throw new Error("An active talent account is required to connect.");
   }
   if (fundsAreFrozen(seeker.attributes)) throw new Error(FUNDS_FROZEN_MESSAGE);
-  const quote = applicationBaseQuote(baseFeeMinor, job.currency);
+  const quote = applicationBaseQuote(offer.baseFeeMinor, job.currency);
   if (!quote) throw new Error("This Direct Connect fee cannot be collected.");
   const existingConnection = await prisma.connection.findFirst({
     where: { seekerId: seeker.id, jobId: job.id, status: { in: ["pending_payment", "awaiting_confirmation", "awaiting_release", "held", "active", "hired"] } },

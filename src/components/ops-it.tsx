@@ -4,7 +4,7 @@ import { oneParam, pageWindow, parsePage, safeFlash } from "@/lib/admin-control"
 import { prisma } from "@/lib/db";
 import { opsQuery } from "@/lib/ops-board";
 import { XAnalytics } from "@/components/x-analytics";
-import { dailyTrend, metricFromSeries, trendWindowStart } from "@/lib/x-analytics";
+import { TREND_YEAR_DAYS, dailyTrend, metricFromSeries, trendWindowStart } from "@/lib/x-analytics";
 
 const PATH = "/admin/departments/it";
 
@@ -16,7 +16,6 @@ function light(count: number, warnAt: number, badAt: number): "good" | "pending"
 
 export async function ItDashboard({
   name,
-  viewerDepartment,
   query,
 }: {
   name: string;
@@ -32,7 +31,7 @@ export async function ItDashboard({
     ...(view === "alerts" && !q ? { action: { contains: "fail" } } : {}),
     ...(q ? { OR: [{ action: { contains: q } }, { entity: { contains: q } }, { entityId: q }, { user: { email: { contains: q } } }] } : {}),
   };
-  const trendStart = trendWindowStart(14, now);
+  const trendStart = trendWindowStart(TREND_YEAR_DAYS, now);
   const [failedLogins, failedPayments, auditCount, openTickets, activeSessions, logCount, tickets, trendLogs] = await Promise.all([
     prisma.auditLog.count({ where: { action: "auth.login.failed", createdAt: { gte: since } } }),
     prisma.payment.count({ where: { status: "failed", createdAt: { gte: since } } }),
@@ -65,13 +64,13 @@ export async function ItDashboard({
     take: 15,
     select: { id: true, createdAt: true, expiresAt: true, ip: true, userAgent: true, user: { select: { email: true, status: true } } },
   });
-  const eventTrend = dailyTrend(trendLogs.map((row) => row.createdAt), 14, now);
-  const failureTrend = dailyTrend(trendLogs.filter((row) => row.action.includes("fail")).map((row) => row.createdAt), 14, now);
+  const eventTrend = dailyTrend(trendLogs.map((row) => row.createdAt), TREND_YEAR_DAYS, now);
+  const failureTrend = dailyTrend(trendLogs.filter((row) => row.action.includes("fail")).map((row) => row.createdAt), TREND_YEAR_DAYS, now);
   const current = { q, view };
 
   return (
     <OpsShell
-      role={viewerDepartment ? "IT" : "Platform Admin · IT"}
+      role="IT"
       name={name}
       action={PATH}
       query={q}

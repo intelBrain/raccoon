@@ -3,7 +3,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { OpsMenu } from "@/components/ops-menu";
 
-type Section = { href: string; label: string; download?: boolean };
+type Section = { href: string; label: string; download?: boolean; excel?: string };
 
 export function FlBrand({ title, detail }: { title: string; detail: string }) {
   return (

@@ -1,9 +1,8 @@
 import { NextRequest } from "next/server";
 import { currentUser } from "@/lib/auth";
 import { reportDecision } from "@/lib/reports/access";
-import { platformReport } from "@/lib/reports/platform";
+import { issueSnapshot, scopedReport } from "@/lib/reports/issue";
 import { renderReport } from "@/lib/reports/render";
-import { workspaceReport } from "@/lib/reports/workspaces";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -21,10 +20,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
   try {
     const generatedAt = new Date();
-    const report = scope === "operations" || scope === "payments"
-      ? await platformReport(scope, generatedAt)
-      : await workspaceReport(scope, user, generatedAt);
-    const bytes = await renderReport(report, format);
+    const report = await scopedReport(scope, user, generatedAt);
+    const signed = await issueSnapshot(report, { scope, ownerUserId: user.id });
+    const bytes = await renderReport(signed, format);
     const filename = `raccoon-${scope}-${generatedAt.toISOString().slice(0, 10)}.${format}`;
     return new Response(Buffer.from(bytes), {
       headers: {

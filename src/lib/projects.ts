@@ -4,7 +4,8 @@ import { audit } from "./auth";
 import { awardDecision } from "./award";
 import { randomToken } from "./crypto";
 import { prisma } from "./db";
-import { getDirectConnectBaseFee } from "./direct-connect-fee";
+import { getDirectConnectOffer } from "./direct-connect-fee";
+import { readSubscriptionAccess } from "./subscription-store";
 import { notify } from "./notify";
 import { getPathwaySettings } from "./pathways-store";
 import { slugify } from "./jobs";
@@ -139,8 +140,6 @@ export async function applyToProject(actor: Actor, slug: string, quote?: unknown
   });
   if (!project) throw new ProjectError("Project not found.", 404);
   if (project.status !== "open") throw new ProjectError("This project is not open for applications.", 409);
-  const paid = await paidConnectFor(actor.id, { projectId: project.id });
-  if (!paid) throw new ProjectError("Pay the base fee before completing this application.", 409);
   const quoteMinor = preferredPay(quote, project.budgetMinMinor, project.budgetMaxMinor);
   const existing = await prisma.projectApplication.findUnique({
     where: { projectId_seekerId: { projectId: project.id, seekerId: actor.id } },
@@ -152,6 +151,7 @@ export async function applyToProject(actor: Actor, slug: string, quote?: unknown
     return project;
   }
   if (existing) throw new ProjectError("You already applied to this project.", 409);
+  const { paid, offer } = await projectApplicationGate(actor.id, project.id, "new");
   try {
     await prisma.projectApplication.create({ data: { projectId: project.id, seekerId: actor.id, status: "applied", quoteMinor } });
   } catch (error) {
@@ -160,9 +160,36 @@ export async function applyToProject(actor: Actor, slug: string, quote?: unknown
     }
     throw error;
   }
-  await audit("project.apply", "Project", project.id, actor.id, { quoteMinor });
-  await safeNotify(project.employerId, "New project application", `${actor.name} applied to ${project.title}.`);
+  await audit("project.apply", "Project", project.id, actor.id, { quoteMinor, directConnect: paid && offer.enabled });
+  await safeNotify(
+    project.employerId,
+    paid && offer.enabled ? "Direct Connect application" : "New project application",
+    paid && offer.enabled
+      ? `${actor.name} applied to ${project.title} with Direct Connect, which raises their chance of being chosen.`
+      : `${actor.name} applied to ${project.title}.`,
+  );
   return project;
+}
+
+async function projectApplicationGate(seekerId: string, projectId: string, mode: "new" | "invite") {
+  const [paid, offer, access] = await Promise.all([
+    paidConnectFor(seekerId, { projectId }),
+    getDirectConnectOffer(),
+    readSubscriptionAccess(seekerId),
+  ]);
+  if (!access.programEnabled && !offer.enabled) return { paid, offer };
+  if (!access.programEnabled) {
+    if (!paid) throw new ProjectError("Pay Direct Connect before applying.", 402);
+    return { paid, offer };
+  }
+  if (!offer.enabled) {
+    if (mode === "new" && !access.allow) {
+      throw new ProjectError(access.reason || "A subscription is required while Direct Connect is off.", 402);
+    }
+    return { paid, offer };
+  }
+  if (mode === "new" && !access.allow) throw new ProjectError(access.reason, 402);
+  return { paid, offer };
 }
 
 export async function inviteProjectTalent(actor: Actor, slug: string, seekerId: string, note?: string) {
@@ -217,8 +244,7 @@ export async function acceptProjectInvite(actor: Actor, slug: string, quote?: un
   const project = await prisma.project.findUnique({ where: { slug }, select: { id: true, status: true, title: true, employerId: true, budgetMinMinor: true, budgetMaxMinor: true } });
   if (!project) throw new ProjectError("Project not found.", 404);
   if (project.status !== "open") throw new ProjectError("This invitation is no longer open.", 409);
-  const paid = await paidConnectFor(actor.id, { projectId: project.id });
-  if (!paid) throw new ProjectError("Pay the base fee before completing this application.", 409);
+  await projectApplicationGate(actor.id, project.id, "invite");
   const quoteMinor = preferredPay(quote, project.budgetMinMinor, project.budgetMaxMinor);
   const application = await prisma.projectApplication.findUnique({
     where: { projectId_seekerId: { projectId: project.id, seekerId: actor.id } },
@@ -244,8 +270,9 @@ export async function recordProjectFeeRail(actor: Actor, slug: string, destinati
     select: { id: true },
   });
   if (paid) throw new ProjectError("This fee is already in progress.", 409);
-  const baseFeeMinor = await getDirectConnectBaseFee();
-  const quote = projectDirectConnectQuote(baseFeeMinor, project.budgetMinor, project.currency);
+  const offer = await getDirectConnectOffer();
+  if (!offer.enabled) throw new ProjectError("Direct Connect is not offered.", 409);
+  const quote = projectDirectConnectQuote(offer.baseFeeMinor, project.budgetMinor, project.currency);
   if (!quote) throw new ProjectError("This Direct Connect fee cannot be collected.", 400);
   await openRailFeeConnection({
     seekerId: actor.id,
@@ -806,6 +833,7 @@ export async function addProjectMessage(actor: Actor, slug: string, body: string
     throw new ProjectError("The workspace opens after a talent is accepted.", 409);
   }
   const message = await prisma.projectMessage.create({ data: { projectId: project.id, authorId: actor.id, body } });
+  await audit("project.message", "ProjectMessage", message.id, actor.id, { projectId: project.id });
   const teammates = await prisma.projectTeamMember.findMany({
     where: { projectId: project.id, status: "active" },
     select: { userId: true },
@@ -955,6 +983,8 @@ export async function beginProjectDirectConnect(actor: Actor, slug: string): Pro
   if (actor.role !== "seeker") throw new ProjectError("Only talent can pay Direct Connect for a project.", 403);
   const project = await prisma.project.findUnique({ where: { slug } });
   if (!project || project.status === "cancelled") throw new ProjectError("This project is not open for Direct Connect.", 404);
+  const offer = await getDirectConnectOffer();
+  if (!offer.enabled) throw new ProjectError("Direct Connect is not offered.", 409);
   const paid = await prisma.connection.findFirst({
     where: {
       seekerId: actor.id,
@@ -988,11 +1018,8 @@ export async function beginProjectDirectConnect(actor: Actor, slug: string): Pro
       return { configured: true, authorizationUrl: metadata.authorizationUrl };
     }
   }
-  const [baseFeeMinor, seeker] = await Promise.all([
-    getDirectConnectBaseFee(),
-    prisma.user.findUnique({ where: { id: actor.id }, select: { currency: true, email: true } }),
-  ]);
-  const quote = projectDirectConnectQuote(baseFeeMinor, project.budgetMinor, project.currency);
+  const seeker = await prisma.user.findUnique({ where: { id: actor.id }, select: { currency: true, email: true } });
+  const quote = projectDirectConnectQuote(offer.baseFeeMinor, project.budgetMinor, project.currency);
   const charge = quote ? paystackAmount(quote.totalMinor, quote.currency) : null;
   if (!quote || !charge) throw new ProjectError("This Direct Connect fee cannot be collected.", 400);
   const connection = await prisma.connection.create({

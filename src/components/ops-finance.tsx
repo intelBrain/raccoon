@@ -7,7 +7,7 @@ import { prisma } from "@/lib/db";
 import { opsQuery, opsRange } from "@/lib/ops-board";
 import { formatProjectMoney } from "@/lib/project-loop";
 import { XAnalytics } from "@/components/x-analytics";
-import { dailyTrend, metricFromSeries, trendWindowStart } from "@/lib/x-analytics";
+import { TREND_YEAR_DAYS, dailyTrend, metricFromSeries, trendWindowStart } from "@/lib/x-analytics";
 
 const PATH = "/admin/departments/finance";
 
@@ -20,7 +20,6 @@ function tone(status: string): "good" | "pending" | "issue" | "neutral" {
 
 export async function FinanceDashboard({
   name,
-  viewerDepartment,
   query,
 }: {
   name: string;
@@ -51,7 +50,7 @@ export async function FinanceDashboard({
     ...(q ? { OR: [{ id: q }, { providerRef: { contains: q } }, { employer: { email: { contains: q } } }, { project: { title: { contains: q } } }] } : {}),
   };
   const stuckBefore = new Date(end.getTime() - 48 * 60 * 60 * 1000);
-  const trendStart = trendWindowStart(14, end);
+  const trendStart = trendWindowStart(TREND_YEAR_DAYS, end);
   const [feeGroups, releaseGroups, heldGroups, failedPayments, failedEscrows, stuckPayments, paymentCount, escrowCount, recentPayments] = await Promise.all([
     prisma.payment.groupBy({ by: ["currency"], where: { status: "succeeded", createdAt }, _sum: { amountMinor: true }, _count: true }),
     prisma.projectEscrow.groupBy({ by: ["currency"], where: { status: "released", releasedAt: createdAt }, _sum: { amountMinor: true }, _count: true }),
@@ -79,8 +78,8 @@ export async function FinanceDashboard({
       take: 25,
     }),
   ]);
-  const paymentTrend = dailyTrend(recentPayments.map((row) => row.createdAt), 14, end);
-  const paidTrend = dailyTrend(recentPayments.filter((row) => row.status === "succeeded").map((row) => row.createdAt), 14, end);
+  const paymentTrend = dailyTrend(recentPayments.map((row) => row.createdAt), TREND_YEAR_DAYS, end);
+  const paidTrend = dailyTrend(recentPayments.filter((row) => row.status === "succeeded").map((row) => row.createdAt), TREND_YEAR_DAYS, end);
   const money = (rows: Array<{ currency: string; _sum: { amountMinor: number | null }; _count: number }>) => rows.length
     ? rows.map((row) => `${formatProjectMoney(row._sum.amountMinor ?? 0, row.currency)} · ${row._count}`).join(" · ")
     : "None";
@@ -90,7 +89,7 @@ export async function FinanceDashboard({
 
   return (
     <OpsShell
-      role={viewerDepartment ? "Finance" : "Platform Admin · Finance"}
+      role="Finance"
       name={name}
       action={PATH}
       query={q}

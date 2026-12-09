@@ -76,6 +76,8 @@ test("employer export uses own live and closed nondeleted posts, includes every 
   assert.deepEqual(rows(r, "Job performance").map(x => x.slice(0, 5)), [["job", "job", "open", 7, 2]]);
   assert.deepEqual(rows(r, "Applications").map(x => x[0]).sort(), ["case", "peer"]);
   assert.deepEqual(rows(r, "Application pipeline"), [["shortlisted", 2]]);
+  assert.equal(r.letterhead?.name, "Example");
+  assert.equal(r.letterhead?.kind, "party");
   assert.deepEqual(rows(r, "Document reviews").map(x => x[0]), ["legacy"]);
   assert.doesNotMatch(JSON.stringify(r), /SECRET|private.invalid|elsewhere|historical|other-seeker/);
 });
@@ -87,6 +89,7 @@ test("seeker keeps own historical cases and steps but no other applicants, conta
   assert.deepEqual(rows(r, "Payments by status"), [["KES", "succeeded", 1, 200], ["USD", "refunded", 1, 50], ["USD", "succeeded", 1, 100]]);
   assert.deepEqual(rows(r, "Direct Connect cases")[0].slice(0, 5), ["connect", "job", "pending_payment", 184, "KES"]);
   assert.deepEqual(rows(r, "Wallet"), [["KES", 321]]);
+  assert.equal(r.letterhead?.name, "private-name");
   assert.deepEqual(rows(r, "Document reviews").map(x => x[0]), ["owned"]);
   assert.doesNotMatch(JSON.stringify(r), /SECRET|private.invalid|peer|elsewhere|p4/);
 });
@@ -111,9 +114,12 @@ test("department reports select only relevant people, decisions and mailbox meta
   assert.equal(rows(legal, "Publication history")[0][3], "terms");
   assert.deepEqual(rows(legal, "Department inbox"), [["legal", 2, 1, 1]]);
   const it = await report("it", account("it-admin", "admin", "it"), now);
+  assert.equal(it.letterhead?.name, "Raccoon Technology Limited");
   assert.deepEqual(rows(it, "Audit action counts").find(r => r[0] === "auth.login.failed"), ["auth.login.failed", 2]);
   assert.equal(rows(it, "Sign-in monitoring")[0][2], 1);
-  assert.deepEqual(rows(it, "IT administrators").map(x => x[0]), ["it-admin"]);
+  const itAdmin = await db.user.findUniqueOrThrow({ where: { id: "it-admin" }, select: { accountCode: true } });
+  assert.match(itAdmin.accountCode ?? "", /^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{12}$/);
+  assert.deepEqual(rows(it, "IT administrators").map(x => x[0]), [itAdmin.accountCode]);
   assert.doesNotMatch(JSON.stringify([hr, legal, it]), /SECRET|private.invalid/);
 });
 

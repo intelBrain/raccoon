@@ -2,6 +2,7 @@ import Link from "next/link";
 import { AdminFlash, ConfirmPost, StatusPill } from "@/components/admin-ui";
 import { AdminSiteSettings } from "@/components/admin-site-settings";
 import { DirectConnectFeeSettings } from "@/components/direct-connect-fee-settings";
+import { SubscriptionSettings } from "@/components/subscription-settings";
 import { GuideEditor } from "@/components/guide-editor";
 import { HomepageFeedbackEditor } from "@/components/homepage-feedback-editor";
 import { FeedbackReview } from "@/components/feedback-review";
@@ -13,18 +14,21 @@ import {
 } from "@/lib/admin-actions";
 import { oneParam, parseCommissionBps, parsePayoutCurrencies, safeFlash } from "@/lib/admin-control";
 import { prisma } from "@/lib/db";
-import { getDirectConnectBaseFee } from "@/lib/direct-connect-fee";
+import { getDirectConnectOffer } from "@/lib/direct-connect-fee";
 import { smtpIsConfigured } from "@/lib/email";
 import { getGuidePairs } from "@/lib/guide-store";
 import { getHomepageFeedback } from "@/lib/homepage-feedback-store";
 import { pendingFeedback } from "@/lib/platform-feedback";
 import { getHomepagePresentation } from "@/lib/homepage-header-store";
 import { getHomepageStatOverrides } from "@/lib/homepage-stats-store";
-import { getBlackNovemberPromo } from "@/lib/promo";
+import { getBlackNovemberPromo, readOffer } from "@/lib/promo";
+import { getSubscriptionProgram } from "@/lib/subscription-store";
 import { getSocialLinks } from "@/lib/social";
 import { readHeroLibrary } from "@/lib/hero-photo-store";
 import { getPathwaySettings } from "@/lib/pathways-store";
 import { PathwaySettingsForm } from "@/components/pathway-settings-form";
+import { SettingsMenu } from "@/components/settings-menu";
+import { openJobWhere } from "@/lib/listing-visibility";
 
 export const dynamic = "force-dynamic";
 
@@ -40,8 +44,11 @@ export default async function PlatformSettingsPage({
     currencies,
     templates,
     promo,
+    christmas,
+    january,
     socialLinks,
-    directConnectFee,
+    directConnect,
+    subscription,
     flags,
     homepageStats,
     homepagePresentation,
@@ -58,15 +65,18 @@ export default async function PlatformSettingsPage({
     getPayoutCurrencies(),
     getNotificationTemplates(),
     getBlackNovemberPromo(),
+    readOffer("christmas"),
+    readOffer("january"),
     getSocialLinks(),
-    getDirectConnectBaseFee(),
+    getDirectConnectOffer(),
+    getSubscriptionProgram(),
     prisma.featureFlag.findMany({ select: { id: true, key: true, enabled: true }, orderBy: { key: "asc" } }),
     getHomepageStatOverrides(),
     getHomepagePresentation(),
     getGuidePairs(),
     getHomepageFeedback(),
     pendingFeedback(),
-    prisma.job.count({ where: { status: "open", deletedAt: null } }),
+    prisma.job.count({ where: openJobWhere }),
     prisma.user.count({ where: { role: "seeker", status: "active", deletedAt: null } }),
     prisma.user.count({ where: { role: "employer", status: "active", deletedAt: null } }),
     readHeroLibrary(),
@@ -96,12 +106,13 @@ export default async function PlatformSettingsPage({
     <div className="admin-page">
       <header className="admin-page-head">
         <h1>Platform settings</h1>
-        <p>Commission, payout currencies, notification text, and the existing site editors.</p>
+        <p>Fees, notices, and homepage.</p>
       </header>
       <AdminFlash notice={safeFlash(oneParam(query.notice))} error={safeFlash(oneParam(query.error) || commissionError || currencyError)} />
-      <section className="admin-panel">
+      <SettingsMenu />
+      <section className="admin-panel" id="commission">
         <h2>Commission</h2>
-        <p className="admin-note">Stored in basis points. The default is 0. The range is 0 to 2000. 100 basis points is 1%. Saving does not move a payment.</p>
+        <p className="admin-note">Basis points, 0 to 2000. 100 is 1%. Saving does not move a payment.</p>
         <p>Current: {commission} basis points</p>
         {confirm === "commission" && draftBps !== null ? (
           <ConfirmPost
@@ -118,9 +129,9 @@ export default async function PlatformSettingsPage({
           </form>
         )}
       </section>
-      <section className="admin-panel">
+      <section className="admin-panel" id="currencies">
         <h2>Payout currencies</h2>
-        <p className="admin-note">A short allow-list of 3-letter codes. Rates are not stored and currencies are not converted.</p>
+        <p className="admin-note">3-letter codes. No conversion.</p>
         <p>{currencies.length ? currencies.join(", ") : "None enabled."}</p>
         {confirm === "currencies" && draftCodes ? (
           <ConfirmPost
@@ -139,7 +150,7 @@ export default async function PlatformSettingsPage({
           </form>
         )}
       </section>
-      <section className="admin-panel">
+      <section className="admin-panel" id="templates">
         <h2>Notification templates</h2>
         <p className="admin-note">{mailReady
           ? "SMTP is configured. These templates are sent only when a notice is dispatched."
@@ -155,19 +166,22 @@ export default async function PlatformSettingsPage({
               <label>Body<textarea name={`body_${template.key}`} required maxLength={2000} rows={4} defaultValue={template.body} /></label>
             </fieldset>
           ))}
-          <p className="admin-note">Saving replaces the stored subject and body. Placeholders such as {"{{name}}"}, {"{{project}}"}, and {"{{reason}}"} are filled when a notice is sent. Nothing is emailed by saving this form.</p>
+          <p className="admin-note">{"{{name}}"}, {"{{project}}"}, and {"{{reason}}"} fill in when a notice is sent.</p>
           <button type="submit">Save templates</button>
         </form>
       </section>
-      <section className="admin-panel">
-        <DirectConnectFeeSettings initialFeeMinor={directConnectFee} />
+      <section className="admin-panel" id="subscription">
+        <SubscriptionSettings initial={subscription} />
+      </section>
+      <section className="admin-panel" id="direct-connect">
+        <DirectConnectFeeSettings initialFeeMinor={directConnect.baseFeeMinor} initialEnabled={directConnect.enabled} />
       </section>
       <section className="admin-panel" id="pathways">
         <h2>Students, teams, and first jobs</h2>
-        <p className="admin-note">These switches show or hide the student path, small project teams, and junior-friendly role labels. Existing projects stay as they are.</p>
+        <p className="admin-note">Show or hide students, teams, and junior labels.</p>
         <PathwaySettingsForm settings={pathways} returnTo="/admin/settings" />
       </section>
-      <section className="admin-panel">
+      <section className="admin-panel" id="flags">
         <h2>Feature flags</h2>
         <ul className="admin-list">
           {flags.map((flag) => (
@@ -187,7 +201,7 @@ export default async function PlatformSettingsPage({
       <section className="admin-panel" id="homepage-feedback">
         <h2>Homepage feedback</h2>
         <Card>
-          <p className="mb-3 text-sm text-slate-500">These posts replace the public counts. Human Resources can edit them too. Leave the list empty to show the examples again. Ratings from talent and businesses appear here first.</p>
+          <p className="mb-3 text-sm text-slate-500">Public feedback. An empty list shows the examples.</p>
           <FeedbackReview initial={waitingFeedback.map((post) => ({ id: post.id, name: post.user.name, role: post.role, stars: post.stars, quote: post.quote }))} />
           <div className="mt-4"><HomepageFeedbackEditor initial={feedbackPosts} /></div>
         </Card>
@@ -200,6 +214,8 @@ export default async function PlatformSettingsPage({
       </section>
       <AdminSiteSettings
         initialPromo={promo}
+        christmas={christmas}
+        january={january}
         initialSocialLinks={socialLinks}
         homepageStats={homepageStats}
         liveHomepageStats={{ openOpportunities: liveOpenJobs, jobSeekers: liveSeekers, employers: liveEmployers }}

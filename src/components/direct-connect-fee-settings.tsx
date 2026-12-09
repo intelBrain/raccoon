@@ -4,8 +4,9 @@ import { useState, type FormEvent } from "react";
 import { Card } from "@/components/ui";
 import { DEFAULT_DIRECT_CONNECT_FEE_MINOR } from "@/lib/direct-connect-fee-policy";
 
-export function DirectConnectFeeSettings({ initialFeeMinor }: { initialFeeMinor: number }) {
+export function DirectConnectFeeSettings({ initialFeeMinor, initialEnabled }: { initialFeeMinor: number; initialEnabled: boolean }) {
   const [fee, setFee] = useState((initialFeeMinor / 100).toFixed(2));
+  const [enabled, setEnabled] = useState(initialEnabled);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -19,15 +20,16 @@ export function DirectConnectFeeSettings({ initialFeeMinor }: { initialFeeMinor:
       const response = await fetch("/api/admin/direct-connect-fee", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ baseFee: fee }),
+        body: JSON.stringify({ baseFee: fee, enabled }),
         cache: "no-store",
       });
-      const result = await response.json() as { baseFeeMinor?: number; error?: string };
+      const result = await response.json() as { baseFeeMinor?: number; enabled?: boolean; error?: string; subscriptionMandatory?: boolean };
       if (!response.ok || typeof result.baseFeeMinor !== "number") {
         throw new Error(result.error || "Could not save the Direct Connect fee.");
       }
       setFee((result.baseFeeMinor / 100).toFixed(2));
-      setMessage("Direct Connect base fee updated. New quotes use this fee; existing payments are unchanged.");
+      setEnabled(result.enabled === true);
+      setMessage(result.enabled ? "Direct Connect is on." : "Direct Connect is off.");
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "Could not save the Direct Connect fee.");
     } finally {
@@ -44,15 +46,16 @@ export function DirectConnectFeeSettings({ initialFeeMinor }: { initialFeeMinor:
       const response = await fetch("/api/admin/direct-connect-fee", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ baseFee: (DEFAULT_DIRECT_CONNECT_FEE_MINOR / 100).toFixed(2) }),
+        body: JSON.stringify({ baseFee: (DEFAULT_DIRECT_CONNECT_FEE_MINOR / 100).toFixed(2), enabled: true }),
         cache: "no-store",
       });
-      const result = await response.json() as { baseFeeMinor?: number; error?: string };
+      const result = await response.json() as { baseFeeMinor?: number; enabled?: boolean; error?: string };
       if (!response.ok || typeof result.baseFeeMinor !== "number") {
         throw new Error(result.error || "Could not reset the Direct Connect fee.");
       }
       setFee((result.baseFeeMinor / 100).toFixed(2));
-      setMessage("Direct Connect base fee reset to $30.00.");
+      setEnabled(true);
+      setMessage("Direct Connect is on at $30.00.");
     } catch (resetError) {
       setError(resetError instanceof Error ? resetError.message : "Could not reset the Direct Connect fee.");
     } finally {
@@ -61,12 +64,14 @@ export function DirectConnectFeeSettings({ initialFeeMinor }: { initialFeeMinor:
   }
 
   return (
-    <Card>
-      <h2 className="font-semibold">Direct Connect fee</h2>
-      <p className="mt-1 text-sm text-slate-500">
-        Talent pays this base fee to complete a job or project application. After the work is finished and they are paid, they pay 5% of that amount. Existing payment records are never changed.
-      </p>
+    <Card id="direct-connect">
+      <h2 className="font-semibold">Direct Connect</h2>
+      <p className="mt-1 text-sm text-slate-500">Turn it on or off, then set the fee.</p>
       <form className="mt-4 flex flex-wrap items-end gap-3" onSubmit={save}>
+        <label className="access-switch">
+          <input type="checkbox" role="switch" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
+          <span>{enabled ? "On" : "Off"}</span>
+        </label>
         <label className="text-sm">
           <span className="block text-slate-500">Base fee (USD)</span>
           <input

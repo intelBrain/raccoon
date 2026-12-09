@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { registerUser, setSessionCookie } from "@/lib/auth";
+import { audit, registerUser, setSessionCookie } from "@/lib/auth";
 import { randomToken, sha256 } from "@/lib/crypto";
 import { prisma } from "@/lib/db";
 import { postProjectReturn } from "@/lib/post-project-return";
@@ -36,6 +36,7 @@ export async function POST(request: NextRequest) {
       },
     });
     await setSessionCookie(token);
+    await audit("auth.register", "User", user.id, user.id, { role: user.role });
     const composer = user.role === "employer" ? postProjectReturn(String(form.get("redirectTo") || "")) : null;
     const dest = composer ?? (user.role === "employer" ? "/employer" : "/seeker/skills");
     return redirectToPath(dest);

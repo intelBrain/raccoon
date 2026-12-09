@@ -7,6 +7,8 @@ export type PortfolioPdfCard = {
   skills: string[];
   outcome: string;
   completedLabel: string;
+  qr?: Buffer;
+  verifyUrl?: string;
 };
 
 export function portfolioCardPdf(card: PortfolioPdfCard) {
@@ -37,6 +39,13 @@ export function portfolioCardPdf(card: PortfolioPdfCard) {
   doc.font("Helvetica-Bold").fontSize(11).fillColor("#111827").text("Completed", { width });
   doc.moveDown(0.2);
   doc.font("Helvetica").fontSize(12).fillColor("#334155").text(card.completedLabel, { width });
+  if (card.qr) {
+    const x = doc.page.margins.left;
+    const y = doc.y + 16;
+    doc.image(card.qr, x, y, { width: 92 });
+    doc.font("Helvetica").fontSize(9).fillColor("#475569").text("Scan to verify", x + 104, y + 28, { width: width - 104 });
+    if (card.verifyUrl) doc.fontSize(8).text(card.verifyUrl, x + 104, y + 46, { width: width - 104 });
+  }
   doc.end();
   return done;
 }

@@ -5,6 +5,7 @@ import { requirePermission, audit, track, currentUser, isPlatformAdmin } from "@
 import { slugify } from "@/lib/jobs";
 import { parseJobInput } from "@/lib/job-input";
 import { notifyMatchingAlerts } from "@/lib/job-alerts";
+import { openJobWhere } from "@/lib/listing-visibility";
 
 export async function GET(request: NextRequest) {
   const user = await currentUser();
@@ -13,7 +14,7 @@ export async function GET(request: NextRequest) {
   const location = url.searchParams.get("location") ?? "";
   const remote = url.searchParams.get("remote") ?? "";
   const jobs = await prisma.job.findMany({
-    where: { status: "open", deletedAt: null },
+    where: openJobWhere,
     include: { employer: { select: { employer: { select: { companyName: true } } } } },
     orderBy: [{ boostedUntil: "desc" }, { createdAt: "desc" }],
   });

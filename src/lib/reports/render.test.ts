@@ -3,6 +3,7 @@ import test from "node:test";
 import ExcelJS from "exceljs";
 import { PDFParse } from "pdf-parse";
 import { reportDecision } from "./access.ts";
+import { partyLetterhead } from "./letterhead.ts";
 import { renderReport, type Report } from "./render.ts";
 
 if ((process.env.AUTH_SECRET ?? "").length < 32) process.env.AUTH_SECRET = "test-report-signing-secret-32chars";
@@ -38,8 +39,8 @@ test("Excel reports preserve values and distinguish particulars by color", async
   const cases = workbook.getWorksheet("Cases");
   assert.ok(cases);
   assert.equal(cases.getCell("A1").value, "Case");
-  assert.equal(pattern(cases.getCell("A1")), "FFD7EDE8");
-  assert.equal(cases.getCell("A1").font?.color?.argb, "FF1F2937");
+  assert.equal(pattern(cases.getCell("A1")), "FF1492E6");
+  assert.equal(cases.getCell("A1").font?.color?.argb, "FFFFFFFF");
   assert.equal(cases.getCell("A2").value, "'=cmd|' Café");
   assert.equal(cases.getCell("B2").value, "succeeded");
   assert.equal(pattern(cases.getCell("B2")), "FFE8F6EE");
@@ -63,6 +64,10 @@ test("Excel reports preserve values and distinguish particulars by color", async
   assert.match(String(cases.getCell("G3").value), /END$/);
   assert.equal(cases.views[0]?.state, "frozen");
   assert.ok(cases.autoFilter);
+  const letterhead = workbook.getWorksheet("Letterhead");
+  assert.equal(letterhead?.getCell("C4").value, "Raccoon Technology Limited");
+  assert.match(String(letterhead?.getCell("F5").value), /Electronic signature/);
+  assert.ok((letterhead?.getImages().length ?? 0) > 0);
   const empty = workbook.getWorksheet("Empty");
   assert.equal(empty?.getCell("A1").value, "Label");
   assert.notEqual(pattern(empty!.getCell("A1")), pattern(cases.getCell("A1")));
@@ -84,8 +89,22 @@ test("PDF reports contain every sheet, timestamp, status, and full text", async 
     assert.match(text, /No records in this section/);
     assert.match(text, /END/);
     assert.match(text, /Page 1 of /);
-    assert.match(text, /Electronically signed/);
-    assert.match(text, /HMAC-SHA256/);
+    assert.match(text, /Electronic signature/);
+    assert.match(text, /Raccoon Technology Limited/);
+    assert.doesNotMatch(text, /HMAC-SHA256/);
+  } finally {
+    await parser.destroy();
+  }
+});
+
+test("business and talent letterheads use their name and a QR signature", async () => {
+  const bytes = await renderReport({ ...report, title: "Hiring report", letterhead: partyLetterhead("Nairobi Cloudworks") }, "pdf");
+  const parser = new PDFParse({ data: Buffer.from(bytes) });
+  try {
+    const text = (await parser.getText()).text;
+    assert.match(text, /Nairobi Cloudworks/);
+    assert.match(text, /RACCOON TECHNOLOGY LIMITED/);
+    assert.match(text, /Electronic signature/);
   } finally {
     await parser.destroy();
   }

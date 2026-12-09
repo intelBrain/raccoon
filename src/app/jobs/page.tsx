@@ -10,6 +10,7 @@ import { isEmployerVerified } from "@/lib/verification";
 import { VerifiedBadge } from "@/components/verified-badge";
 import { JobSearchField } from "@/components/job-search-field";
 import { alertLabel, jobsSearchPath, parseAlertQuery } from "@/lib/job-watch";
+import { openJobWhere } from "@/lib/listing-visibility";
 
 export const dynamic = "force-dynamic";
 
@@ -41,7 +42,7 @@ export default async function JobsPage({
   const alertMessage = filters.alert ? alertMessages[filters.alert] : undefined;
   const loginTarget = jobsSearchPath(watchQuery);
   const jobs = await prisma.job.findMany({
-    where: { status: "open", deletedAt: null },
+    where: openJobWhere,
     include: { employer: { include: { employer: true } } },
     orderBy: [{ boostedUntil: "desc" }, { createdAt: "desc" }],
   });

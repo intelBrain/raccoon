@@ -14,7 +14,7 @@ export function platformPeriods(end: Date) {
 }
 
 export const accountSelect = {
-  id: true, name: true, email: true, department: true, role: true, status: true,
+  id: true, accountCode: true, name: true, email: true, department: true, role: true, status: true,
   kycStatus: true, createdAt: true, lastLoginAt: true,
   wallet: { select: { balance: true, currency: true } },
 } as const;

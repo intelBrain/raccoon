@@ -9,7 +9,9 @@ import { SkillGraph } from "@/components/skill-graph";
 import { TalentFilters } from "@/components/talent-filters";
 import { currentUser } from "@/lib/auth";
 import { awardFromProfile } from "@/lib/award";
-import { getDirectConnectBaseFee } from "@/lib/direct-connect-fee";
+import { getDirectConnectOffer } from "@/lib/direct-connect-fee";
+import { directConnectSort } from "@/lib/matching";
+import { readSubscriptionAccess } from "@/lib/subscription-store";
 import { projectDirectConnectQuote } from "@/lib/direct-connect-fee-policy";
 import { prisma } from "@/lib/db";
 import { parseJson } from "@/lib/json";
@@ -75,8 +77,12 @@ export default async function ProjectPage({
     escrowStatus: project.escrow ? asEscrowStatus(project.escrow.status) : null,
     paymentConfigured: paystackIsConfigured(process.env.PAYSTACK_SECRET_KEY),
   });
-  const connectQuote = user?.role === "seeker"
-    ? projectDirectConnectQuote(await getDirectConnectBaseFee(), project.budgetMinor, project.currency)
+  const [connectOffer, access] = await Promise.all([
+    getDirectConnectOffer(),
+    user?.role === "seeker" ? readSubscriptionAccess(user.id) : Promise.resolve(null),
+  ]);
+  const connectQuote = user?.role === "seeker" && connectOffer.enabled
+    ? projectDirectConnectQuote(connectOffer.baseFeeMinor, project.budgetMinor, project.currency)
     : null;
   const past = user && isEmployer && status === "open"
     ? await prisma.project.findMany({
@@ -121,7 +127,7 @@ export default async function ProjectPage({
       })
     : null;
   const viewerPaid = feeConnection?.status === "held" || feeConnection?.status === "active" || feeConnection?.status === "hired";
-  const viewerAward = user?.role === "seeker" ? awardFromProfile(user.seeker, viewerPaid, user.kycStatus, { requireCv: false }) : null;
+  const viewerAward = user?.role === "seeker" ? awardFromProfile(user.seeker, viewerPaid || !connectOffer.enabled, user.kycStatus, { requireCv: false }) : null;
   const savedBusiness = user?.role === "seeker"
     ? await prisma.savedBusiness.findUnique({ where: { seekerId_employerId: { seekerId: user.id, employerId: project.employerId } }, select: { id: true } })
     : null;
@@ -137,9 +143,13 @@ export default async function ProjectPage({
       released: true,
       revoked: item.verificationRevoked,
     }));
-    const award = awardFromProfile(application.seeker.seeker, paidIds.has(application.seekerId), application.seeker.kycStatus, { requireCv: false });
+    const award = awardFromProfile(application.seeker.seeker, paidIds.has(application.seekerId) || !connectOffer.enabled, application.seeker.kycStatus, { requireCv: false });
     return { application, theirSkills, overlap, similar, reason: matchReason(overlap, similar), verifiedWork, award, graph: verifiedSkillGraph(verifiedWork) };
   }).filter((item) => matchesVerifiedSkill(item.verifiedWork, query.skill ?? "")).sort((left, right) => {
+    if (connectOffer.enabled) {
+      const paidOrder = directConnectSort(paidIds.has(left.application.seekerId), paidIds.has(right.application.seekerId));
+      if (paidOrder !== 0) return paidOrder;
+    }
     if (query.sort === "projects") {
       const count = right.verifiedWork.length - left.verifiedWork.length;
       if (count !== 0) return count;
@@ -190,9 +200,18 @@ export default async function ProjectPage({
             <p><span className="font-semibold">Budget.</span> <ProjectMoney amountMinor={project.budgetMinor} currency={project.currency} /></p>
           )}
         </div>
-        {user?.role === "seeker" && status === "open" ? (
+        {user?.role === "seeker" && status === "open" && access?.required && !access.allow && !mine ? (
+          <div className="grid gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
+            <p className="text-sm text-amber-950">{access.reason}</p>
+            <Button href="/pricing" className="w-full sm:w-auto">Choose a subscription</Button>
+          </div>
+        ) : null}
+        {user?.role === "seeker" && status === "open" && access?.allow ? (
+          <p className="text-sm text-emerald-800">{access.remaining.toLocaleString()} project {access.remaining === 1 ? "application remains" : "applications remain"} on the {access.planLabel} subscription.</p>
+        ) : null}
+        {user?.role === "seeker" && status === "open" && connectOffer.enabled ? (
           <div className="grid gap-2 rounded-xl border border-slate-200 p-3">
-            <p className="text-sm text-slate-700">Pay the base fee. A platform admin confirms it, then you release it into the platform account. Project pay is separate: the business holds it until the work is delivered.</p>
+            <p className="text-sm text-slate-700">{access?.required ? "Optional. Paying puts this application first." : "Pay the fee. The platform confirms it, then you release it."}</p>
             {connectQuote ? (
               <ul className="text-sm text-slate-700">
                 {connectQuote.lines.map((line) => (
@@ -229,7 +248,7 @@ export default async function ProjectPage({
             )}
           </div>
         ) : null}
-        {user?.role === "seeker" && status === "open" && invited && viewerPaid ? (
+        {user?.role === "seeker" && status === "open" && invited && (viewerPaid || Boolean(access?.required) || !connectOffer.enabled) ? (
           <form action={`/api/projects/${project.slug}/invite/accept`} method="post" className="grid gap-3">
             {postedPayRange(project.budgetMinMinor, project.budgetMaxMinor) ? (
               <label className="block text-sm">
@@ -240,7 +259,7 @@ export default async function ProjectPage({
             <button className="button-primary min-h-11 w-full rounded-xl px-4 text-sm font-semibold sm:w-auto">Accept invitation</button>
           </form>
         ) : null}
-        {user?.role === "seeker" && status === "open" && !mine && viewerPaid ? (
+        {user?.role === "seeker" && status === "open" && !mine && ((access?.required && access.allow) || (!access?.required && (viewerPaid || !connectOffer.enabled))) ? (
           <form action={`/api/projects/${project.slug}/apply`} method="post" className="grid gap-3">
             {postedPayRange(project.budgetMinMinor, project.budgetMaxMinor) ? (
               <label className="block text-sm">
@@ -304,6 +323,7 @@ export default async function ProjectPage({
                     <p className="font-semibold"><Link className="hover:text-emerald-800" href={`/talent/${application.seekerId}`}>{application.seeker.name}</Link></p>
                     <p className="text-sm text-slate-500">{application.seeker.seeker?.headline || "Talent"}</p>
                     <p className="text-xs font-medium text-emerald-800">{reason}</p>
+                    {connectOffer.enabled && paidIds.has(application.seekerId) ? <p className="text-xs font-semibold text-emerald-900">Direct Connect · higher chance</p> : null}
                     {application.quoteMinor != null ? <p className="text-sm">Preferred pay <ProjectMoney amountMinor={application.quoteMinor} currency={project.currency} /></p> : null}
                   </div>
                   {status === "open" && !waiting && award.allowed ? (

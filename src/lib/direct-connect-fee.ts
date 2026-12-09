@@ -9,9 +9,11 @@ import {
 export { DEFAULT_DIRECT_CONNECT_FEE_MINOR, parseDirectConnectFee } from "@/lib/direct-connect-fee-policy";
 export const DIRECT_CONNECT_FEE_KEY = "direct_connect_base_fee";
 
-export async function getDirectConnectBaseFee() {
+export type DirectConnectOffer = { enabled: boolean; baseFeeMinor: number };
+
+export async function getDirectConnectOffer(): Promise<DirectConnectOffer> {
   const flag = await prisma.featureFlag.findUnique({ where: { key: DIRECT_CONNECT_FEE_KEY } });
-  if (!flag) return DEFAULT_DIRECT_CONNECT_FEE_MINOR;
+  if (!flag) return { enabled: true, baseFeeMinor: DEFAULT_DIRECT_CONNECT_FEE_MINOR };
   try {
     const payload: unknown = JSON.parse(flag.payload);
     if (
@@ -22,21 +24,25 @@ export async function getDirectConnectBaseFee() {
       Number.isSafeInteger(payload.baseFeeMinor) &&
       payload.baseFeeMinor >= MIN_DIRECT_CONNECT_FEE_MINOR &&
       payload.baseFeeMinor <= MAX_DIRECT_CONNECT_FEE_MINOR
-    ) return payload.baseFeeMinor;
+    ) return { enabled: flag.enabled, baseFeeMinor: payload.baseFeeMinor };
   } catch (error) {
     console.error("Could not parse the Direct Connect fee setting:", error);
   }
   throw new Error("The Direct Connect fee setting is invalid. Ask a platform administrator to reset it.");
 }
 
-export async function saveDirectConnectBaseFee(baseFeeMinor: number, actorId: string) {
+export async function getDirectConnectBaseFee() {
+  return (await getDirectConnectOffer()).baseFeeMinor;
+}
+
+export async function saveDirectConnectBaseFee(baseFeeMinor: number, enabled: boolean, actorId: string) {
   return prisma.$transaction(async (transaction) => {
     const flag = await transaction.featureFlag.upsert({
       where: { key: DIRECT_CONNECT_FEE_KEY },
-      update: { enabled: true, payload: JSON.stringify({ baseFeeMinor }) },
+      update: { enabled, payload: JSON.stringify({ baseFeeMinor }) },
       create: {
         key: DIRECT_CONNECT_FEE_KEY,
-        enabled: true,
+        enabled,
         payload: JSON.stringify({ baseFeeMinor }),
       },
     });
@@ -46,9 +52,9 @@ export async function saveDirectConnectBaseFee(baseFeeMinor: number, actorId: st
         entity: "FeatureFlag",
         entityId: flag.id,
         userId: actorId,
-        metadata: JSON.stringify({ baseFeeMinor }),
+        metadata: JSON.stringify({ baseFeeMinor, enabled }),
       },
     });
-    return baseFeeMinor;
+    return { enabled, baseFeeMinor };
   });
 }

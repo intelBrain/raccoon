@@ -1,4 +1,4 @@
-import { dailyTrend, metricFromSeries, type XBreakdownRow, type XMetric } from "./x-analytics.ts";
+import { TREND_YEAR_DAYS, dailyTrend, metricFromSeries, type XBreakdownRow, type XMetric } from "./x-analytics.ts";
 
 export function recordLabel(value: string) {
   const cleaned = value.trim().replaceAll("_", " ").replace(/\s+/g, " ");
@@ -25,7 +25,7 @@ export function breakdownRows(labels: string[], order: string[] = []): XBreakdow
 
 export function activityChart(
   series: { id: string; label: string; dates: Array<Date | null | undefined> }[],
-  days = 14,
+  days = TREND_YEAR_DAYS,
   now = new Date(),
 ) {
   const trends = series.map((item) => ({

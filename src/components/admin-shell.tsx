@@ -1,13 +1,13 @@
 import type { ReactNode } from "react";
 import { AdminNav } from "@/components/admin-nav";
+import { AdminGoldBadge } from "@/components/verified-badge";
 
-export function AdminShell({ name, children }: { name: string; children: ReactNode }) {
+export function AdminShell({ children }: { children: ReactNode }) {
   return (
     <div className="admin-shell">
       <div className="admin-shell-top ops-top">
         <div>
-          <p className="admin-shell-kicker">Platform Admin</p>
-          <p className="admin-shell-user">{name}</p>
+          <p className="admin-shell-user">CTO <AdminGoldBadge size="sm" /></p>
         </div>
         <form className="fl-search" action="/admin/users" method="get">
           <label className="ops-sr" htmlFor="platform-q">Search users</label>

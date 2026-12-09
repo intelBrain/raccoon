@@ -2,6 +2,8 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import PDFDocument from "pdfkit";
+import { COMPANY_LETTERHEAD, letterheadLogo } from "./letterhead.ts";
+import { qrPng, signatureCode, signatureMark } from "./qr.ts";
 import type { Report } from "./render.ts";
 
 const GROWING: [string, string] = ["#166534", "#E8F6EE"];
@@ -15,17 +17,8 @@ const STATUS_COLORS: Record<string, [string, string]> = {
   refunded: DECLINING, suspended: DECLINING, closed: DECLINING, declined: DECLINING,
   draft: ["#334155", "#F4F6F8"],
 };
-const TAB_COLORS = ["#D7EDE8", "#D9E4F8", "#E8DFF8", "#F8E8D4", "#F8DDE6", "#D6EAF5", "#E0E4F8", "#D8F0E6"];
 
 type Cell = Report["sheets"][number]["rows"][number][number];
-
-function logoPath() {
-  const candidates = [
-    join(process.cwd(), "public", "raccoon-logo.png"),
-    join(process.cwd(), "public", "raccoon-icon.png"),
-  ];
-  return candidates.find((path) => existsSync(path)) ?? null;
-}
 
 function fontPath() {
   const candidates = [
@@ -64,10 +57,12 @@ export async function pdf(report: Report): Promise<Uint8Array> {
   const left = doc.page.margins.left;
   const width = doc.page.width - left - doc.page.margins.right;
   const bottom = doc.page.height - 36;
+  const letterhead = report.letterhead ?? COMPANY_LETTERHEAD;
+  const qr = await qrPng(signatureMark({ ...report, name: letterhead.name }), { on: "dark" });
+  const code = signatureCode(report.verifyUrl);
 
   report.sheets.forEach((sheet, sheetIndex) => {
     if (sheetIndex > 0) doc.addPage();
-    const color = TAB_COLORS[sheetIndex % TAB_COLORS.length];
     const weights = sheet.columns.map((column, index) => {
       const samples = [column, ...sheet.rows.slice(0, 12).map((row) => display(row[index] ?? null))];
       return Math.min(36, Math.max(8, ...samples.map((sample) => Math.min([...sample].length, 36))));
@@ -107,24 +102,38 @@ export async function pdf(report: Report): Promise<Uint8Array> {
       });
     };
 
-    const logo = logoPath();
+    const logo = letterheadLogo();
     const drawHeading = () => {
-      if (logo) doc.image(logo, left, 18, { fit: [28, 28] });
-      const barLeft = left + (logo ? 34 : 0);
-      const barWidth = width - (logo ? 34 : 0);
-      doc.rect(barLeft, 18, barWidth, 36).fill(color);
-      doc.fillColor("#1F2937").fontSize(11).text(report.title, barLeft + 8, 22, { width: barWidth - 16, lineBreak: false });
-      doc.fontSize(8).text(`${sheet.name} · Generated ${report.generatedAt.toISOString()} · Dates are UTC`, barLeft + 8, 38, { width: barWidth - 16, lineBreak: false });
+      const top = 14;
+      const band = 124;
+      const qrSize = 64;
+      const signWidth = 92;
+      const qrX = left + width - qrSize - 12;
+      const signX = qrX - signWidth - 8;
+      const textLeft = left + 16;
+      const textWidth = signX - textLeft - 12;
+      doc.rect(left, top, width, band).fill("#071E33");
+      doc.rect(left, top, 7, band).fill("#1492E6");
+      doc.rect(left, top + band - 5, width, 5).fill("#E4B23C");
+      if (logo) doc.image(logo.bytes, textLeft, top + 10, { fit: [148, 32] });
+      const textTop = top + (logo ? 46 : 14);
+      doc.fillColor("#F3D48A").fontSize(8).text(letterhead.detail.toUpperCase(), textLeft, textTop, { width: textWidth, height: 12, lineBreak: false });
+      doc.fillColor("#FFFFFF").fontSize(15).text(letterhead.name, textLeft, textTop + 14, { width: textWidth, height: 20, lineBreak: false });
+      doc.fontSize(10).text(report.title, textLeft, textTop + 36, { width: textWidth, height: 14, lineBreak: false });
+      doc.fillColor("#D6E8F5").fontSize(8).text(`${sheet.name} · ${report.generatedAt.toISOString()}`, textLeft, textTop + 52, { width: textWidth, height: 12, lineBreak: false });
+      doc.image(qr, qrX, top + 22, { width: qrSize, height: qrSize });
+      doc.fillColor("#F3D48A").fontSize(8).text("Electronic signature", signX, top + 36, { width: signWidth, height: 12, align: "right", lineBreak: false });
+      if (code) doc.fillColor("#FFFFFF").fontSize(8).text(code, signX, top + 50, { width: signWidth, height: 12, align: "right", lineBreak: false });
       doc.fontSize(fontSize);
-      return 62;
+      return top + band + 10;
     };
     const drawColumns = (y: number) => {
       const labels = sheet.columns.map((column, index) => wrap(column, columnWidths[index]));
       const height = Math.max(16, Math.max(...labels.map((lines) => lines.length)) * (fontSize + 2) + 6);
-      doc.rect(left, y, width, height).fill("#E2E8F0");
+      doc.rect(left, y, width, height).fill("#0B3A5B");
       let x = left;
       labels.forEach((lines, index) => {
-        doc.fillColor("#0F172A").text(lines.join("\n"), x + 3, y + 3, { width: columnWidths[index] - 6 });
+        doc.fillColor("#FFFFFF").text(lines.join("\n"), x + 4, y + 3, { width: columnWidths[index] - 8 });
         x += columnWidths[index];
       });
       return y + height;
@@ -150,8 +159,9 @@ export async function pdf(report: Report): Promise<Uint8Array> {
         const height = take * lineHeight + 6;
         let x = left;
         values.forEach((value, index) => {
-          const background = rowIndex % 2 === 0 ? "#FFFFFF" : "#F8FAFC";
+          const background = rowIndex % 2 === 0 ? "#FFFFFF" : "#F4F8FB";
           doc.rect(x, y, columnWidths[index], height).fill(background);
+          doc.moveTo(x, y + height).lineTo(x + columnWidths[index], y + height).strokeColor("#E6E6E6").lineWidth(0.4).stroke();
           const status = tone(sheet.columns[index], row[index] ?? null);
           const slice = lines[index].slice(offset, offset + take).join("\n");
           if (status && offset === 0) doc.roundedRect(x + 2, y + 3, Math.min(columnWidths[index] - 4, doc.widthOfString(value) + 8), fontSize + 4, 2).fill(status[1]);
@@ -171,9 +181,8 @@ export async function pdf(report: Report): Promise<Uint8Array> {
   const range = doc.bufferedPageRange();
   for (let page = range.start; page < range.start + range.count; page += 1) {
     doc.switchToPage(page);
-    const signature = report.signature ? `Electronically signed · HMAC-SHA256 · ${report.signature.slice(0, 24)}` : "Unsigned";
-    doc.font("Noto").fontSize(8).fillColor("#475569").text(
-      `${signature} · Page ${page - range.start + 1} of ${range.count}`,
+    doc.font("Noto").fontSize(8).fillColor("#5C6770").text(
+      `${letterhead.name} · Page ${page - range.start + 1} of ${range.count}`,
       left,
       doc.page.height - 24,
       { width, align: "right", lineBreak: false },

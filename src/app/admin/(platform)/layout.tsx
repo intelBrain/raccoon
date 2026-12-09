@@ -9,5 +9,5 @@ export default async function PlatformControlLayout({ children }: { children: Re
   const user = await currentUser();
   if (!user) redirect("/login");
   if (!isPlatformAdmin(user)) redirect(user.role === "admin" ? "/admin/departments" : "/");
-  return <AdminShell name={user.name}>{children}</AdminShell>;
+  return <AdminShell>{children}</AdminShell>;
 }

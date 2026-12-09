@@ -13,7 +13,7 @@ const LINKS = [
   ["/admin/disputes", "Disputes"],
   ["/admin/portfolio", "Outcome cards"],
   ["/admin/settings", "Settings"],
-  ["/admin/audit", "Audit log"],
+  ["/admin/audit", "System log"],
   ["/admin/records", "Records"],
   ["/admin/departments", "Departments"],
   ["/admin/password", "Account security"],

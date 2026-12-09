@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { ensureAccountCodes } from "@/lib/account-id";
 import { requirePermission } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { csvRow } from "@/lib/payments/export";
@@ -17,6 +18,7 @@ export async function GET() {
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
       try {
+        await ensureAccountCodes(prisma);
         controller.enqueue(encoder.encode("\uFEFF"));
         controller.enqueue(encoder.encode(csvRow([
           "Payment ID",
@@ -27,7 +29,7 @@ export async function GET() {
           "Review status",
           "Amount (minor units)",
           "Currency",
-          "User ID",
+          "Account ID",
           "User name",
           "User email",
           "Created at (UTC)",
@@ -39,7 +41,7 @@ export async function GET() {
             take: PAGE_SIZE,
             ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}),
             orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-            include: { user: { select: { name: true, email: true } } },
+            include: { user: { select: { name: true, email: true, accountCode: true } } },
           });
           for (const payment of rows) {
             controller.enqueue(encoder.encode(csvRow([
@@ -51,7 +53,7 @@ export async function GET() {
               payment.reviewStatus,
               payment.amountMinor,
               payment.currency,
-              payment.userId,
+              payment.user.accountCode,
               payment.user.name,
               payment.user.email,
               payment.createdAt.toISOString(),

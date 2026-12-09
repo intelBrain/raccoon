@@ -3,6 +3,7 @@ import { prisma } from "./db";
 import { notify } from "./notify";
 import { getPathwaySettings } from "./pathways-store";
 import { ProjectError } from "./projects";
+import { openJobWhere } from "./listing-visibility";
 
 type Actor = { id: string; role: string; name: string };
 
@@ -86,7 +87,7 @@ export async function inviteTalentToJob(actor: Actor, slug: string, jobId: unkno
   if (!project || project.employerId !== actor.id) throw new ProjectError("Only the business on this project can send this invitation.", 403);
   if (project.status !== "completed") throw new ProjectError("Invite them after the project is complete.", 409);
   const job = await prisma.job.findFirst({
-    where: { id: jobId.trim(), employerId: actor.id, status: "open", deletedAt: null },
+    where: { id: jobId.trim(), employerId: actor.id, ...openJobWhere },
     select: { id: true, title: true, slug: true },
   });
   if (!job) throw new ProjectError("Choose one of your open roles.", 404);

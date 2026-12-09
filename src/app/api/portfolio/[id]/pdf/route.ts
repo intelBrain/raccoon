@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { portfolioCardPdf } from "@/lib/portfolio-pdf";
+import { issueCertificate } from "@/lib/reports/issue";
+import { qrPng } from "@/lib/reports/qr";
 import { publishedOutcome, validTimeZone } from "@/lib/project-loop";
 import { parseJson } from "@/lib/json";
 
@@ -37,12 +39,28 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (!item || item.verificationRevoked) return NextResponse.json({ error: "Not found." }, { status: 404, headers: { "Cache-Control": "no-store" } });
   const zone = validTimeZone(request.nextUrl.searchParams.get("zone")) ?? "UTC";
   const showName = item.seeker.seeker?.publicProfile !== false;
+  let qr: Buffer | undefined;
+  let verifyUrl: string | undefined;
+  try {
+    const certificate = await issueCertificate({
+      scope: "portfolio",
+      title: item.title,
+      generatedAt: item.completedAt,
+      payload: { kind: "portfolio", title: item.title, completed: item.completedAt.toISOString() },
+    });
+    verifyUrl = certificate.verifyUrl;
+    qr = await qrPng(verifyUrl);
+  } catch (error) {
+    console.error("Portfolio card was not signed", error instanceof Error ? error.message : "unknown");
+  }
   const bytes = await portfolioCardPdf({
     title: item.title,
     talentName: showName ? item.seeker.name : null,
     skills: parseJson<string[]>(item.skills, []),
     outcome: publishedOutcome(item.outcomeSummary, item.deliverablesSummary),
     completedLabel: completedLabel(item.completedAt, zone),
+    qr,
+    verifyUrl,
   });
   return new NextResponse(Buffer.from(bytes), {
     headers: {

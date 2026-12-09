@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { parseJson } from "@/lib/json";
 import { suggestJobs } from "@/lib/job-suggestions";
+import { openJobWhere } from "@/lib/listing-visibility";
 
 function skillText(value: string) {
   const parsed = parseJson<unknown>(value, []);
@@ -12,7 +13,7 @@ function skillText(value: string) {
 export async function GET(request: NextRequest) {
   const q = request.nextUrl.searchParams.get("q") ?? "";
   const jobs = await prisma.job.findMany({
-    where: { status: "open", deletedAt: null },
+    where: openJobWhere,
     select: {
       title: true,
       slug: true,

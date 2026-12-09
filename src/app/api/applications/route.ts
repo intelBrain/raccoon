@@ -7,7 +7,10 @@ import { notify } from "@/lib/notify";
 import { getApplicationRequirements, isApplicationStage } from "@/lib/application-policy";
 import { awardDecision } from "@/lib/award";
 import { jobPayMinor } from "@/lib/direct-connect-fee-policy";
+import { getDirectConnectOffer } from "@/lib/direct-connect-fee";
 import { openSuccessFee } from "@/lib/success-fee";
+import { closeAwardedJob } from "@/lib/readvertise";
+import { getSubscriptionProgram, readSubscriptionAccess } from "@/lib/subscription-store";
 import { hasCompletedBio } from "@/lib/profile-policy";
 import { redirectToPath } from "@/lib/request-origin";
 
@@ -22,27 +25,37 @@ export async function POST(request: NextRequest) {
   if (!job || job.deletedAt) {
     return NextResponse.json({ error: "Job not found." }, { status: 404 });
   }
-  if (job.status !== "open") {
+  const hired = await prisma.application.findFirst({ where: { jobId: job.id, stage: "hired" }, select: { id: true } });
+  if (job.status !== "open" || hired) {
     return NextResponse.json({ error: "This job is no longer accepting applications." }, { status: 409 });
   }
-  if (user.role === "seeker") {
-    const paidConnection = await prisma.connection.findFirst({
-      where: {
-        seekerId: user.id,
-        jobId: job.id,
-        paidAt: { not: null },
-        status: { in: ["held", "active", "hired"] },
-      },
-      select: { id: true },
-    });
-    const requirements = getApplicationRequirements({
-      hasCompletedBio: hasCompletedBio(user.seeker?.bio),
-      hasUploadedCv: Boolean(user.seeker?.resumePath),
-      hasPaidConnection: Boolean(paidConnection),
-    });
-    if (requirements.length > 0) {
-      return redirectToPath(`/jobs/${job.slug}?apply=${requirements[0]}-required`);
-    }
+  const [directConnect, program, access] = await Promise.all([
+    getDirectConnectOffer(),
+    getSubscriptionProgram(),
+    readSubscriptionAccess(user.id),
+  ]);
+  const paidConnection = await prisma.connection.findFirst({
+    where: {
+      seekerId: user.id,
+      jobId: job.id,
+      paidAt: { not: null },
+      status: { in: ["held", "active", "hired"] },
+    },
+    select: { id: true },
+  });
+  if (directConnect.enabled && !program.enabled && !paidConnection) {
+    return redirectToPath(`/jobs/${job.slug}?apply=connection-required`);
+  }
+  if (program.enabled && !directConnect.enabled && !access.allow) {
+    return redirectToPath(`/pricing?error=${encodeURIComponent(access.reason || "A subscription is required while Direct Connect is off.")}`);
+  }
+  const requirements = getApplicationRequirements({
+    hasCompletedBio: hasCompletedBio(user.seeker?.bio),
+    hasUploadedCv: Boolean(user.seeker?.resumePath),
+    hasPaidConnection: !directConnect.enabled || Boolean(paidConnection),
+  });
+  if (requirements.length > 0) {
+    return redirectToPath(`/jobs/${job.slug}?apply=${requirements[0]}-required`);
   }
   const strengths = [1, 2, 3].map((number) => {
     const value = form.get(`strength${number}`);
@@ -54,7 +67,7 @@ export async function POST(request: NextRequest) {
   const coverLetterValue = form.get("coverLetter");
   const coverLetter = typeof coverLetterValue === "string" ? coverLetterValue.trim().slice(0, 4000) : "";
   const skills = parseJson<string[]>(user.seeker?.skills ?? "[]", []);
-  const rankScore = matchScore(skills, parseJson<string[]>(job.skills, []), user.seeker?.resumeText ?? "");
+  const rankScore = Math.min(99, matchScore(skills, parseJson<string[]>(job.skills, []), user.seeker?.resumeText ?? "") + (paidConnection && directConnect.enabled ? 15 : 0));
   const application = await prisma.application.upsert({
     where: { jobId_seekerId: { jobId, seekerId: user.id } },
     update: {
@@ -124,6 +137,7 @@ export async function PATCH(request: NextRequest) {
       });
     }
   }
+  if (input.stage === "hired") await closeAwardedJob(application.jobId, user.id);
   await notify(application.seekerId, "Application updated", `Your application is now ${input.stage}.`, "email");
   await audit("application.stage", "Application", updated.id, user.id, { stage: input.stage });
   return NextResponse.json({ application: updated });

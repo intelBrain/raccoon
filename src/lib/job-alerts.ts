@@ -1,6 +1,7 @@
 import { prisma } from "./db";
 import { parseJson } from "./json";
 import { notify } from "./notify";
+import { openJobWhere } from "./listing-visibility";
 import {
   MAX_JOB_ALERTS,
   alertSignature,
@@ -33,7 +34,7 @@ export async function notifyMatchingAlerts(jobIds: string[]) {
   try {
     const [jobs, alerts] = await Promise.all([
       prisma.job.findMany({
-        where: { id: { in: ids }, status: "open", deletedAt: null },
+        where: { id: { in: ids }, ...openJobWhere },
         include: { employer: { include: { employer: { select: { companyName: true } } } } },
       }),
       prisma.jobAlert.findMany({

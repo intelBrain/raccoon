@@ -6,6 +6,15 @@ import { usePathname } from "next/navigation";
 export function ClickTrace() {
   const pathname = usePathname();
   useEffect(() => {
+    const body = JSON.stringify({ path: pathname, kind: "view" });
+    void fetch("/api/audit/clicks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+      keepalive: true,
+    });
+  }, [pathname]);
+  useEffect(() => {
     function onClick(event: MouseEvent) {
       const target = event.target;
       if (!(target instanceof Element)) return;

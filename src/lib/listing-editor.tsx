@@ -19,6 +19,6 @@ export function ListingFrame({
   user: { role: string; department?: string | null; name: string };
   children: ReactNode;
 }) {
-  if (isPlatformAdmin(user)) return <AdminShell name={user.name}>{children}</AdminShell>;
+  if (isPlatformAdmin(user)) return <AdminShell>{children}</AdminShell>;
   return children;
 }

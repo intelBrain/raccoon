@@ -5,11 +5,19 @@ import { normalizeEmail } from "./email-policy";
 const APP_NAME = process.env.APP_NAME || "Raccoon Inc.";
 const APP_URL = process.env.APP_URL || "http://127.0.0.1:3000";
 
+export type EmailAttachment = {
+  filename: string;
+  content: Buffer;
+  cid?: string;
+  contentType?: string;
+};
+
 export type EmailMessage = {
   to: string;
   subject: string;
   text: string;
   html?: string;
+  attachments?: EmailAttachment[];
 };
 
 let transporter: Transporter | null | undefined;
@@ -72,6 +80,7 @@ export async function sendEmail(message: EmailMessage) {
     subject: message.subject,
     text: message.text,
     html: message.html ?? brandedEmailHtml(message.subject, message.text),
+    attachments: message.attachments,
   };
   const transport = getTransporter();
   if (!transport) {
@@ -91,11 +100,13 @@ export async function sendUserEmail(input: {
   text: string;
   html?: string;
   cta?: { label: string; href: string };
+  attachments?: EmailAttachment[];
 }) {
   return sendEmail({
     to: input.to,
     subject: input.subject,
     text: input.text,
     html: input.html ?? brandedEmailHtml(input.subject, input.text, input.cta),
+    attachments: input.attachments,
   });
 }

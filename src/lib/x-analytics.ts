@@ -11,13 +11,23 @@ export type XMetric = {
 
 export type XBreakdownRow = { label: string; count: number };
 
-export function trendWindowStart(days = 14, now = new Date()) {
+export const TREND_YEAR_DAYS = 365;
+export const TREND_WINDOW_DAYS = 30;
+
+export function windowStart(length: number, offset: number, size = TREND_WINDOW_DAYS) {
+  const span = Math.min(size, Math.max(0, length));
+  const max = Math.max(0, length - span);
+  const start = Math.min(max, Math.max(0, Math.trunc(offset)));
+  return { start, end: start + span, max, span };
+}
+
+export function trendWindowStart(days = TREND_WINDOW_DAYS, now = new Date()) {
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   start.setDate(start.getDate() - (days - 1));
   return start;
 }
 
-export function dailyTrend(dates: Date[], days = 14, now = new Date()): TrendPoint[] {
+export function dailyTrend(dates: Date[], days = TREND_WINDOW_DAYS, now = new Date()): TrendPoint[] {
   const start = trendWindowStart(days, now);
   const counts = new Map<string, number>();
   const points = Array.from({ length: days }, (_, index) => {

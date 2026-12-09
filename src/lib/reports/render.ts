@@ -1,9 +1,12 @@
+import type { ReportLetterhead } from "./letterhead.ts";
 import { reportSigningSecret, signReport } from "./signature.ts";
 
 export type Report = {
   title: string;
   generatedAt: Date;
   signature?: string;
+  verifyUrl?: string;
+  letterhead?: ReportLetterhead;
   sheets: {
     name: string;
     columns: string[];
@@ -27,9 +30,13 @@ export async function renderReport(report: Report, format: "xlsx" | "pdf"): Prom
       }
     }
   }
-  const secret = reportSigningSecret();
-  if (!secret) throw new Error("Set AUTH_SECRET or REPORT_SIGNING_SECRET before downloading a signed report.");
-  const signed = { ...report, signature: signReport(report, secret) };
+  const signed = report.signature
+    ? report
+    : (() => {
+        const secret = reportSigningSecret();
+        if (!secret) throw new Error("Set AUTH_SECRET or REPORT_SIGNING_SECRET before downloading a signed report.");
+        return { ...report, signature: signReport(report, secret) };
+      })();
   if (format === "xlsx") return (await import("./xlsx.ts")).xlsx(signed);
   if (format === "pdf") return (await import("./pdf.ts")).pdf(signed);
   throw new RangeError("Unsupported report format");

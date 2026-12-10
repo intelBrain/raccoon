@@ -23,7 +23,7 @@ export function MobileTableLabels() {
         table.classList.add("stacked-table");
         table.querySelectorAll(":scope > tbody > tr").forEach((row) => {
           [...row.children].forEach((cell, index) => {
-            if (!(cell instanceof HTMLElement)) return;
+            if (!(cell instanceof HTMLTableCellElement)) return;
             const name = headers[index];
             if (name && cell.colSpan === 1) {
               cell.dataset.label = name;

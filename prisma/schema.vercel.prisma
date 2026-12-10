@@ -126,6 +126,8 @@ model SeekerProfile {
   publicProfile      Boolean @default(true)
   anonymizedApply    Boolean @default(false)
   careerStage        String  @default("professional")
+  photoUrl           String?
+  coverUrl           String?
   user               User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
@@ -141,6 +143,8 @@ model EmployerProfile {
   teamJson        String  @default("[]")
   cultureVideoUrl String?
   country         String  @default("KE")
+  photoUrl        String?
+  coverUrl        String?
   user            User    @relation(fields: [userId], references: [id], onDelete: Cascade)
   documents       KycDocument[]
 }
@@ -194,6 +198,9 @@ model Job {
   applications    Application[]
   savedBy         SavedJob[]
   connections     Connection[]
+
+  @@index([status, deletedAt, createdAt])
+  @@index([employerId, status])
 }
 
 model JobTemplate {
@@ -218,6 +225,7 @@ model Application {
   recruitmentTasks RecruitmentTask[]
 
   @@unique([jobId, seekerId])
+  @@index([jobId, stage])
 }
 
 model RecruitmentTask {
@@ -266,6 +274,7 @@ model Connection {
   payment       Payment?
 
   @@index([seekerId, projectId])
+  @@index([seekerId, jobId])
   @@index([projectId])
 }
 

@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/db";
+import { cachedRead, dropRead } from "@/lib/read-cache";
 import {
   DEFAULT_DIRECT_CONNECT_FEE_MINOR,
   MAX_DIRECT_CONNECT_FEE_MINOR,
@@ -12,6 +13,10 @@ export const DIRECT_CONNECT_FEE_KEY = "direct_connect_base_fee";
 export type DirectConnectOffer = { enabled: boolean; baseFeeMinor: number };
 
 export async function getDirectConnectOffer(): Promise<DirectConnectOffer> {
+  return cachedRead("direct-connect-offer", 60_000, readDirectConnectOffer);
+}
+
+async function readDirectConnectOffer(): Promise<DirectConnectOffer> {
   const flag = await prisma.featureFlag.findUnique({ where: { key: DIRECT_CONNECT_FEE_KEY } });
   if (!flag) return { enabled: true, baseFeeMinor: DEFAULT_DIRECT_CONNECT_FEE_MINOR };
   try {
@@ -56,5 +61,7 @@ export async function saveDirectConnectBaseFee(baseFeeMinor: number, enabled: bo
       },
     });
     return { enabled, baseFeeMinor };
+  }).finally(() => {
+    dropRead("direct-connect-offer");
   });
 }

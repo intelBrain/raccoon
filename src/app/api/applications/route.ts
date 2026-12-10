@@ -67,7 +67,8 @@ export async function POST(request: NextRequest) {
   const coverLetterValue = form.get("coverLetter");
   const coverLetter = typeof coverLetterValue === "string" ? coverLetterValue.trim().slice(0, 4000) : "";
   const skills = parseJson<string[]>(user.seeker?.skills ?? "[]", []);
-  const rankScore = Math.min(99, matchScore(skills, parseJson<string[]>(job.skills, []), user.seeker?.resumeText ?? "") + (paidConnection && directConnect.enabled ? 15 : 0));
+  const storedResume = await prisma.seekerProfile.findUnique({ where: { userId: user.id }, select: { resumeText: true } });
+  const rankScore = Math.min(99, matchScore(skills, parseJson<string[]>(job.skills, []), storedResume?.resumeText ?? "") + (paidConnection && directConnect.enabled ? 15 : 0));
   const application = await prisma.application.upsert({
     where: { jobId_seekerId: { jobId, seekerId: user.id } },
     update: {

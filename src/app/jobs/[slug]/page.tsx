@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { after } from "next/server";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { parseJson } from "@/lib/json";
@@ -14,6 +15,7 @@ import { getDirectConnectOffer } from "@/lib/direct-connect-fee";
 import { CoverLetterField } from "@/components/cover-letter-field";
 import { responseWindowLabel } from "@/lib/response-window";
 import { EscrowRailFields } from "@/components/escrow-rail-fields";
+import { experienceLabel, roleTypeLabel, workStyleLabel } from "@/lib/job-input";
 
 export const dynamic = "force-dynamic";
 
@@ -25,21 +27,46 @@ export default async function JobDetail({
   searchParams: Promise<{ apply?: string; connectError?: string; connect?: string; payment?: string; saved?: string }>;
 }) {
   const [{ slug }, query] = await Promise.all([params, searchParams]);
-  const job = await prisma.job.findUnique({
-    where: { slug },
-    include: { employer: { include: { employer: true } } },
-  });
+  const [job, user] = await Promise.all([
+    prisma.job.findUnique({
+      where: { slug },
+      select: {
+        id: true,
+        employerId: true,
+        title: true,
+        slug: true,
+        descriptionMd: true,
+        skills: true,
+        location: true,
+        remote: true,
+        jobType: true,
+        experienceLevel: true,
+        responseHours: true,
+        salaryMin: true,
+        salaryMax: true,
+        currency: true,
+        benefits: true,
+        source: true,
+        sourceUrl: true,
+        status: true,
+        views: true,
+        deletedAt: true,
+        employer: { select: { kycStatus: true, employer: { select: { companyName: true } } } },
+      },
+    }),
+    currentUser(),
+  ]);
   if (!job || job.deletedAt) notFound();
-  const user = await currentUser();
   const canPreview = isPlatformAdmin(user) || user?.id === job.employerId;
   if (job.status !== "open" && !canPreview) notFound();
   if (job.status === "open") {
-    await prisma.job.update({ where: { id: job.id }, data: { views: { increment: 1 } } });
+    after(() =>
+      prisma.job.update({ where: { id: job.id }, data: { views: { increment: 1 } } }).catch(() => undefined),
+    );
   }
   const viewCount = job.views + (job.status === "open" ? 1 : 0);
   const skills = parseJson<string[]>(user?.seeker?.skills ?? "[]", []);
   const jobSkills = parseJson<string[]>(job.skills, []);
-  const score = matchScore(skills, jobSkills, user?.seeker?.resumeText ?? "");
   const gaps = skillGaps(skills, jobSkills);
   const benefits = parseJson<string[]>(job.benefits, []);
   const formatMoney = (amountMinor: number) =>
@@ -47,26 +74,32 @@ export default async function JobDetail({
   const salary = job.salaryMin !== null || job.salaryMax !== null
     ? `${job.salaryMin?.toLocaleString() ?? "—"} – ${job.salaryMax?.toLocaleString() ?? "—"} ${job.currency}`
     : "Not specified";
-  const directConnect = await getDirectConnectOffer();
+  const [directConnect, savedRole, feeConnection, walletLedger, storedResume] = await Promise.all([
+    getDirectConnectOffer(),
+    user?.role === "seeker"
+      ? prisma.savedJob.findUnique({ where: { userId_jobId: { userId: user.id, jobId: job.id } }, select: { id: true } })
+      : Promise.resolve(null),
+    user?.role === "seeker"
+      ? prisma.connection.findFirst({
+          where: {
+            seekerId: user.id,
+            jobId: job.id,
+            status: { in: ["awaiting_confirmation", "awaiting_release", "held", "active", "hired"] },
+          },
+          orderBy: { createdAt: "desc" },
+          select: { id: true, status: true },
+        })
+      : Promise.resolve(null),
+    user?.role === "seeker" && user.wallet
+      ? prisma.walletLedger.aggregate({ where: { walletId: user.wallet.id }, _sum: { amount: true } })
+      : Promise.resolve(null),
+    user?.role === "seeker"
+      ? prisma.seekerProfile.findUnique({ where: { userId: user.id }, select: { resumeText: true } })
+      : Promise.resolve(null),
+  ]);
+  const score = matchScore(skills, jobSkills, storedResume?.resumeText ?? "");
   const quote = directConnect.enabled ? applicationBaseQuote(directConnect.baseFeeMinor, job.currency) : null;
-  const savedRole = user?.role === "seeker"
-    ? await prisma.savedJob.findUnique({ where: { userId_jobId: { userId: user.id, jobId: job.id } }, select: { id: true } })
-    : null;
-  const feeConnection = user?.role === "seeker"
-    ? await prisma.connection.findFirst({
-        where: {
-          seekerId: user.id,
-          jobId: job.id,
-          status: { in: ["awaiting_confirmation", "awaiting_release", "held", "active", "hired"] },
-        },
-        orderBy: { createdAt: "desc" },
-        select: { id: true, status: true },
-      })
-    : null;
   const paidConnection = feeConnection && (feeConnection.status === "held" || feeConnection.status === "active" || feeConnection.status === "hired") ? feeConnection : null;
-  const walletLedger = user?.role === "seeker" && user.wallet
-    ? await prisma.walletLedger.aggregate({ where: { walletId: user.wallet.id }, _sum: { amount: true } })
-    : null;
   const walletLedgerBalance = walletLedger?._sum.amount ?? 0;
   const canUseWallet = Boolean(
     quote &&
@@ -115,13 +148,13 @@ export default async function JobDetail({
           {isEmployerVerified(job.employer.kycStatus) ? (
             <>{" "}<VerifiedBadge size="sm" variant="employer" label="Human Resources-verified employer" /></>
           ) : null}
-          {" "}· {job.location} · {job.jobType} · {job.experienceLevel}
+          {" "}· {job.location} · {roleTypeLabel(job.jobType)} · {experienceLabel(job.experienceLevel)}
           {canPreview ? ` · ${viewCount.toLocaleString()} views` : ""}
         </p>
         <div className="mt-4 flex flex-wrap gap-2">
-          <span className="job-meta-pill">{job.remote}</span>
-          <span className="job-meta-pill">{job.jobType}</span>
-          <span className="job-meta-pill">{job.experienceLevel}</span>
+          <span className="job-meta-pill">{workStyleLabel(job.remote)}</span>
+          <span className="job-meta-pill">{roleTypeLabel(job.jobType)}</span>
+          <span className="job-meta-pill">{experienceLabel(job.experienceLevel)}</span>
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
           {jobSkills.map((skill) => (
@@ -133,9 +166,9 @@ export default async function JobDetail({
           <h2 className="font-semibold">Role details</h2>
           <dl className="mt-4 grid gap-4 sm:grid-cols-2">
             <div><dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Salary range</dt><dd className="mt-1 font-semibold">{salary}</dd></div>
-            <div><dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Work arrangement</dt><dd className="mt-1 capitalize">{job.remote}</dd></div>
-            <div><dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Role type</dt><dd className="mt-1 capitalize">{job.jobType}</dd></div>
-            <div><dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Experience</dt><dd className="mt-1 capitalize">{job.experienceLevel}</dd></div>
+            <div><dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Work arrangement</dt><dd className="mt-1">{workStyleLabel(job.remote)}</dd></div>
+            <div><dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Role type</dt><dd className="mt-1">{roleTypeLabel(job.jobType)}</dd></div>
+            <div><dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Experience</dt><dd className="mt-1">{experienceLabel(job.experienceLevel)}</dd></div>
           </dl>
           {benefits.length ? (
             <div className="mt-5 border-t border-slate-200 pt-4">

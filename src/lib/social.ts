@@ -1,11 +1,14 @@
 import { prisma } from "@/lib/db";
+import { cachedRead, dropRead } from "@/lib/read-cache";
 import { emptySocialLinks, parseSocialLinksPayload, type SocialLinks } from "@/lib/social-settings";
 
 const SOCIAL_LINKS_KEY = "social_media_links";
 
 export async function getSocialLinks() {
-  const flag = await prisma.featureFlag.findUnique({ where: { key: SOCIAL_LINKS_KEY } });
-  return flag ? parseSocialLinksPayload(flag.payload) : emptySocialLinks();
+  return cachedRead("social", 60_000, async () => {
+    const flag = await prisma.featureFlag.findUnique({ where: { key: SOCIAL_LINKS_KEY } });
+    return flag ? parseSocialLinksPayload(flag.payload) : emptySocialLinks();
+  });
 }
 
 export async function saveSocialLinks(links: SocialLinks, actorId: string) {
@@ -25,6 +28,7 @@ export async function saveSocialLinks(links: SocialLinks, actorId: string) {
         metadata: JSON.stringify({ configuredPlatforms: Object.values(links).filter(Boolean).length }),
       },
     });
+    dropRead("social");
     return flag;
   });
 }

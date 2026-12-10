@@ -21,8 +21,11 @@ import { readHeroLibrary } from "@/lib/hero-photo-store";
 import { parseJson } from "@/lib/json";
 import { publishedOutcome } from "@/lib/project-loop";
 import { openJobWhere } from "@/lib/listing-visibility";
+import { cachedRead } from "@/lib/read-cache";
+import { roleTypeLabel, workStyleLabel } from "@/lib/job-input";
+import { SiteFooter } from "@/components/site-footer";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 function cardDate(value: Date) {
   return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(value);
@@ -30,18 +33,26 @@ function cardDate(value: Date) {
 
 export default async function Home() {
   const [latestJobs, cards, promo, christmas, january, homepage, heroLibrary, feedback, approved] = await Promise.all([
-    prisma.job.findMany({
+    cachedRead("home:jobs", 60_000, () => prisma.job.findMany({
       where: openJobWhere,
-      include: { employer: { include: { employer: true } } },
       orderBy: { createdAt: "desc" },
       take: 3,
-    }),
-    prisma.portfolioItem.findMany({
+      select: {
+        id: true,
+        slug: true,
+        title: true,
+        location: true,
+        remote: true,
+        jobType: true,
+        employer: { select: { name: true, employer: { select: { companyName: true } } } },
+      },
+    })),
+    cachedRead("home:outcomes", 60_000, () => prisma.portfolioItem.findMany({
       where: { verificationRevoked: false, project: { escrow: { status: "released" } } },
       orderBy: { completedAt: "desc" },
       take: 3,
       select: { id: true, title: true, skills: true, outcomeSummary: true, deliverablesSummary: true, completedAt: true },
-    }),
+    })),
     getBlackNovemberPromo().catch(() => ({ ...defaultBlackNovemberPromo(), enabled: false })),
     readOffer("christmas"),
     readOffer("january"),
@@ -64,12 +75,25 @@ export default async function Home() {
   const heroPhotos = heroLibrary.slides.map((slide) => slide.src);
   const feedbackPosts = [...approved, ...feedback].slice(0, 8);
   const visibleFeedback = feedbackPosts.length ? feedbackPosts : DEFAULT_FEEDBACK;
+  const offerStack = [
+    isBlackNovemberActive(promo) ? "black-november" : null,
+    isBlackNovemberActive(christmas) ? "christmas" : null,
+    isBlackNovemberActive(january) ? "january" : null,
+  ].filter((id): id is string => Boolean(id));
+  const offerLayer = (id: string) => Math.max(0, offerStack.indexOf(id));
+  const stackedOffers = offerStack.length > 1;
+  const offerCards = (
+    <>
+      {isBlackNovemberActive(promo) ? <BlackNovemberCard promo={promo} stack={offerLayer("black-november")} rememberPosition={!stackedOffers} /> : null}
+      {isBlackNovemberActive(christmas) ? <ChristmasOfferCard promo={christmas} stack={offerLayer("christmas")} rememberPosition={!stackedOffers} /> : null}
+      {isBlackNovemberActive(january) ? <JanuaryOfferCard promo={january} stack={offerLayer("january")} rememberPosition={!stackedOffers} /> : null}
+    </>
+  );
 
   return (
-    <div className="home-page space-y-12 pb-6 sm:space-y-16">
-      {isBlackNovemberActive(promo) ? <BlackNovemberCard promo={promo} /> : null}
-      {isBlackNovemberActive(christmas) ? <ChristmasOfferCard promo={christmas} /> : null}
-      {isBlackNovemberActive(january) ? <JanuaryOfferCard promo={january} /> : null}
+    <>
+    <div className="home-page space-y-12 sm:space-y-16">
+      {stackedOffers ? <div className="promo-dock">{offerCards}</div> : offerCards}
       <section className="landing-hero relative overflow-visible px-5 py-8 sm:px-10 sm:py-12 lg:px-12">
         <HeroScene motion={homepageHeader.photoMotion} photos={heroPhotos} />
         <div className="relative z-10 grid gap-8">
@@ -81,11 +105,11 @@ export default async function Home() {
             </h1>
             <div className="promise-lanes">
               <div className="promise-lane">
-                <Button href="/register?role=employer" className="promise-cta">{lines.buttonBusiness}</Button>
-                <Button href="/projects/new" className="promise-cta">{lines.buttonPostProject}</Button>
+                <Button href="/register?role=employer" prefetch={false} className="promise-cta">{lines.buttonBusiness}</Button>
+                <Button href="/projects/new" prefetch={false} className="promise-cta">{lines.buttonPostProject}</Button>
               </div>
               <div className="promise-lane">
-                <Button href="/register?role=seeker" className="promise-cta">{lines.buttonJoinTalent}</Button>
+                <Button href="/register?role=seeker" prefetch={false} className="promise-cta">{lines.buttonJoinTalent}</Button>
                 <Button href="/projects" variant="ghost" className="promise-cta">{lines.buttonBrowseProjects}</Button>
               </div>
             </div>
@@ -146,7 +170,7 @@ export default async function Home() {
                 href={`/jobs/${job.slug}`}
                 title={job.title}
                 company={job.employer.employer?.companyName ?? job.employer.name}
-                meta={`${job.location} · ${job.remote} · ${job.jobType}`}
+                meta={`${job.location} · ${workStyleLabel(job.remote)} · ${roleTypeLabel(job.jobType)}`}
               />
             ))}
           </div>
@@ -157,7 +181,7 @@ export default async function Home() {
         <Card className="landing-feature-card p-6">
           <p className="eyebrow-label">{lines.businessEyebrow}</p>
           <h2 className="mt-3 text-lg font-semibold">{lines.businessTitle}</h2>
-          <Button href="/projects/new" className="mt-5">{lines.businessButton}</Button>
+          <Button href="/projects/new" prefetch={false} className="mt-5">{lines.businessButton}</Button>
         </Card>
         <Card className="landing-feature-card p-6">
           <p className="eyebrow-label">{lines.talentEyebrow}</p>
@@ -171,12 +195,14 @@ export default async function Home() {
         </Card>
       </section>
     </div>
+    <SiteFooter />
+    </>
   );
 }
 
 function JobPreview({ href, title, company, meta }: { href: string; title: string; company: string; meta: string }) {
   return (
-    <Link href={href} className="job-preview">
+    <Link href={href} className="job-preview" prefetch={false}>
       <span className="company-avatar" aria-hidden="true">{company.slice(0, 1).toUpperCase()}</span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-semibold">{title}</span>

@@ -181,10 +181,75 @@ export const currentUser = cache(async function currentUser() {
   if (!token) return null;
   const session = await prisma.session.findUnique({
     where: { tokenHash: sha256(token) },
-    include: { user: { include: { seeker: true, employer: true, wallet: true } } },
+    include: {
+      user: {
+        include: {
+          seeker: {
+            select: {
+              id: true,
+              userId: true,
+              headline: true,
+              bio: true,
+              skills: true,
+              experienceJson: true,
+              educationJson: true,
+              skillFitJson: true,
+              projectsJson: true,
+              portfolioLinks: true,
+              resumeSummary: true,
+              resumePath: true,
+              resumeFilename: true,
+              resumeMimeType: true,
+              availability: true,
+              salaryMin: true,
+              salaryMax: true,
+              salaryCurrency: true,
+              locations: true,
+              remotePreference: true,
+              completeness: true,
+              verifiedAt: true,
+              publicProfile: true,
+              anonymizedApply: true,
+              careerStage: true,
+              photoUrl: true,
+              coverUrl: true,
+            },
+          },
+          employer: true,
+          wallet: true,
+        },
+      },
+    },
   });
   if (!session || session.expiresAt < new Date() || session.user.deletedAt || session.user.status !== "active") return null;
   if (!session.user.accountCode) session.user.accountCode = await assignAccountCode(prisma, session.user.id);
+  return session.user;
+});
+
+/** Header-sized account. Skips the resume and wallet rows the menu does not render. */
+export const currentAccount = cache(async function currentAccount() {
+  const store = await cookies();
+  const token = store.get(COOKIE)?.value;
+  if (!token) return null;
+  const session = await prisma.session.findUnique({
+    where: { tokenHash: sha256(token) },
+    select: {
+      expiresAt: true,
+      user: {
+        select: {
+          id: true,
+          name: true,
+          role: true,
+          department: true,
+          status: true,
+          deletedAt: true,
+          kycStatus: true,
+          seeker: { select: { verifiedAt: true } },
+        },
+      },
+    },
+  });
+  if (!session || session.expiresAt < new Date() || session.user.deletedAt || session.user.status !== "active") return null;
   return session.user;
 });
 

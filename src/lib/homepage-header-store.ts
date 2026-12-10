@@ -1,14 +1,17 @@
 import { prisma } from "@/lib/db";
+import { cachedRead, dropRead } from "@/lib/read-cache";
 import { readHomepageCopy, readHomepageHeader, type HomepageCopy, type HomepageHeaderOverride } from "@/lib/homepage-header";
 
 const KEY = "homepage_header";
 
 export async function getHomepagePresentation() {
-  const flag = await prisma.featureFlag.findUnique({ where: { key: KEY } });
-  return {
-    header: readHomepageHeader(flag?.payload),
-    copy: readHomepageCopy(flag?.payload),
-  };
+  return cachedRead("homepage", 60_000, async () => {
+    const flag = await prisma.featureFlag.findUnique({ where: { key: KEY } });
+    return {
+      header: readHomepageHeader(flag?.payload),
+      copy: readHomepageCopy(flag?.payload),
+    };
+  });
 }
 
 export async function getHomepageHeaderOverride() {
@@ -34,6 +37,7 @@ export async function saveHomepageHeader(header: HomepageHeaderOverride, copy: H
         metadata: payload,
       },
     });
+    dropRead("homepage");
     return {
       header: readHomepageHeader(flag.payload),
       copy: readHomepageCopy(flag.payload),

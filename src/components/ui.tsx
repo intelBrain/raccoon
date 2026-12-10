@@ -1,27 +1,29 @@
 import Link from "next/link";
-import Image from "next/image";
 import type { ReactNode } from "react";
 
 export function Logo() {
   return (
-    <a href="/" className="brand-logo" aria-label="Raccoon home">
+    <a href="/" className="brand-logo" aria-label="Raccoon. A Future You Love">
       <span className="brand-logo-slot">
-        <Image
-          src="/raccoon-logo.png"
+        <img
+          src="/raccoon-logo.webp?v=2"
           alt=""
-          width={881}
-          height={245}
-          priority
+          width={309}
+          height={51}
+          decoding="async"
+          fetchPriority="high"
           className="brand-logo-image brand-logo-on-light"
         />
-        <Image
-          src="/raccoon-logo-on-dark.png"
+        <img
+          src="/raccoon-logo-on-dark.webp?v=2"
           alt=""
-          width={881}
-          height={245}
+          width={309}
+          height={51}
+          decoding="async"
           className="brand-logo-image brand-logo-on-dark"
         />
       </span>
+      <span className="brand-slogan">A Future You Love</span>
     </a>
   );
 }
@@ -32,12 +34,14 @@ export function Button({
   variant = "primary",
   type = "button",
   className = "",
+  prefetch,
 }: {
   href?: string;
   children: ReactNode;
   variant?: "primary" | "ghost" | "danger";
   type?: "button" | "submit";
   className?: string;
+  prefetch?: boolean;
 }) {
   const cls =
     variant === "primary"
@@ -46,7 +50,7 @@ export function Button({
         ? "bg-rose-500 text-white hover:bg-rose-400"
         : "button-ghost";
   const classes = `inline-flex min-h-11 items-center justify-center rounded-full px-4 py-2 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${cls} ${className}`;
-  if (href) return <Link className={classes} href={href}>{children}</Link>;
+  if (href) return <Link className={classes} href={href} {...(prefetch === undefined ? {} : { prefetch })}>{children}</Link>;
   return (
     <button className={classes} type={type}>
       {children}

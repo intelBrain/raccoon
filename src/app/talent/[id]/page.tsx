@@ -84,6 +84,12 @@ export default async function TalentProfilePage({ params }: { params: Promise<{ 
 
   return (
     <div className="talent-profile">
+      {person.seeker.photoUrl || person.seeker.coverUrl ? (
+        <div className="profile-cover">
+          {person.seeker.coverUrl ? <img className="profile-cover-image" src={person.seeker.coverUrl} alt="" /> : null}
+          {person.seeker.photoUrl ? <span className="profile-photo"><img src={person.seeker.photoUrl} alt="" /></span> : null}
+        </div>
+      ) : null}
       <header className="grid gap-2">
         <p className="eyebrow-label">TALENT</p>
         <h1 className="flex flex-wrap items-center gap-2 text-3xl font-semibold tracking-tight">

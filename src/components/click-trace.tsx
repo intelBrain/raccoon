@@ -7,12 +7,16 @@ export function ClickTrace() {
   const pathname = usePathname();
   useEffect(() => {
     const body = JSON.stringify({ path: pathname, kind: "view" });
-    void fetch("/api/audit/clicks", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body,
-      keepalive: true,
-    });
+    const send = () => {
+      void fetch("/api/audit/clicks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+        keepalive: true,
+      });
+    };
+    const id = window.setTimeout(send, 4000);
+    return () => window.clearTimeout(id);
   }, [pathname]);
   useEffect(() => {
     function onClick(event: MouseEvent) {

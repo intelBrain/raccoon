@@ -16,17 +16,17 @@ export function RegisterForm({ role, redirectTo = null }: { role: "seeker" | "em
   }
 
   return (
-    <form className="mt-6 space-y-4" action="/api/auth/register" method="post" onSubmit={submit}>
+    <form className="auth-fields" action="/api/auth/register" method="post" onSubmit={submit}>
       <input type="hidden" name="role" value={role} />
       {redirectTo ? <input type="hidden" name="redirectTo" value={redirectTo} /> : null}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field name="firstName" label="First name" autoComplete="given-name" placeholder="Racc" maxLength={80} required />
-        <Field name="lastName" label="Last name" autoComplete="family-name" placeholder="oon" maxLength={80} required />
+      <div className="auth-name-row">
+        <Field name="firstName" label="First name" autoComplete="given-name" maxLength={80} required />
+        <Field name="lastName" label="Last name" autoComplete="family-name" maxLength={80} required />
       </div>
-      <Field name="email" label="Email" type="email" maxLength={254} autoComplete="email" placeholder="example@gmail.com" required />
+      <Field name="email" label="Email" type="email" maxLength={254} autoComplete="email" required />
       <PasswordField
         name="password"
-        label="Password (12+ characters)"
+        label="Password, 12+ characters"
         autoComplete="new-password"
         minLength={12}
         maxLength={1024}

@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { cachedRead, dropRead } from "@/lib/read-cache";
 import {
   DEFAULT_SITE_FAQS,
   LEGAL_DOCUMENTS,
@@ -31,19 +32,23 @@ function readDocumentFlag(flag: { key: string; enabled: boolean; payload: string
 }
 
 export async function getPublishedLegalDocument(slug: LegalDocumentSlug) {
-  const flag = await prisma.featureFlag.findUnique({ where: { key: documentKey(slug) } });
-  return readDocumentFlag(flag ?? undefined);
+  return cachedRead(`legal:${slug}`, 60_000, async () => {
+    const flag = await prisma.featureFlag.findUnique({ where: { key: documentKey(slug) } });
+    return readDocumentFlag(flag ?? undefined);
+  });
 }
 
 export async function getPublishedSiteFaqs(): Promise<SiteFaq[]> {
-  const flag = await prisma.featureFlag.findUnique({ where: { key: FAQS_KEY } });
-  if (!flag || !flag.enabled) return DEFAULT_SITE_FAQS;
-  const faqs = parseSiteFaqPayload(flag.payload);
-  if (!faqs) {
-    console.error("Ignoring invalid published FAQ feature flag.");
-    return DEFAULT_SITE_FAQS;
-  }
-  return faqs;
+  return cachedRead("faqs", 60_000, async () => {
+    const flag = await prisma.featureFlag.findUnique({ where: { key: FAQS_KEY } });
+    if (!flag || !flag.enabled) return DEFAULT_SITE_FAQS;
+    const faqs = parseSiteFaqPayload(flag.payload);
+    if (!faqs) {
+      console.error("Ignoring invalid published FAQ feature flag.");
+      return DEFAULT_SITE_FAQS;
+    }
+    return faqs;
+  });
 }
 
 export async function getLegalEditorState() {
@@ -82,6 +87,7 @@ export async function saveLegalDocument(input: LegalDocumentContent, actorId: st
         metadata: JSON.stringify({ slug: document.slug, effectiveDate: document.effectiveDate, publishedAt }),
       },
     });
+    dropRead(`legal:${document.slug}`);
     return published;
   });
 }
@@ -105,6 +111,7 @@ export async function saveSiteFaqs(input: unknown, actorId: string) {
         metadata: JSON.stringify({ faqCount: faqs.length }),
       },
     });
+    dropRead("faqs");
     return faqs;
   });
 }
@@ -124,6 +131,7 @@ export async function revertLegalDocument(slug: LegalDocumentSlug, actorId: stri
         metadata: JSON.stringify({ slug }),
       },
     });
+    dropRead(`legal:${slug}`);
     return true;
   });
 }

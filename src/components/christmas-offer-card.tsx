@@ -1,6 +1,7 @@
-import Link from "next/link";
+"use client";
+
 import type { BlackNovemberPromo } from "@/lib/promo-settings";
-import { formatPrice } from "@/lib/promo-settings";
+import { PromoFloatingCard } from "@/components/promo-floating-card";
 
 function ChristmasTree() {
   return (
@@ -10,8 +11,9 @@ function ChristmasTree() {
       <rect x="30" y="86" width="12" height="8" rx="1" fill="#6b3a1f" />
       <circle cx="36" cy="28" r="3.2" fill="#ffe08a" />
       <circle cx="26" cy="46" r="3.2" fill="#e23b3b" />
-      <circle cx="46" cy="50" r="3" fill="#ffe08a" />
+      <circle cx="46" cy="50" r="3" fill="#7ee0ff" />
       <circle cx="34" cy="68" r="3.2" fill="#f4f7fb" />
+      <circle cx="48" cy="70" r="2.6" fill="#ffe08a" />
       <polygon points="36,0 38.2,6 33.8,6" fill="#ffe08a" />
     </svg>
   );
@@ -32,26 +34,29 @@ function Santa() {
   );
 }
 
-export function ChristmasOfferCard({ promo }: { promo: BlackNovemberPromo }) {
+export function ChristmasOfferCard({ promo, stack = 0, rememberPosition = true }: { promo: BlackNovemberPromo; stack?: number; rememberPosition?: boolean }) {
   return (
-    <aside className="christmas-offer" aria-label={promo.title}>
+    <PromoFloatingCard
+      promo={promo}
+      stack={stack}
+      rememberPosition={rememberPosition}
+      storageKey="jobline.promo-card.christmas"
+      titleId="christmas-offer-title"
+      kicker="December celebration"
+      href="/jobs"
+      cta="See December roles"
+      tone="christmas"
+    >
       <div className="christmas-offer-snow" aria-hidden="true">
-        <span /><span /><span /><span /><span />
+        <span /><span /><span /><span /><span /><span /><span /><span /><span /><span />
       </div>
-      <div className="christmas-offer-copy">
-        <p className="christmas-offer-kicker">Christmas</p>
-        <h2>{promo.title}</h2>
-        <p>{promo.message}</p>
-        <p className="christmas-offer-price">
-          <s>${formatPrice(promo.originalPriceMinor)}</s>
-          <strong>${formatPrice(promo.discountedPriceMinor)}</strong>
-        </p>
-        <Link href="/jobs">View roles</Link>
+      <div className="christmas-lights" aria-hidden="true">
+        <i /><i /><i /><i /><i /><i /><i />
       </div>
       <div className="christmas-offer-art" aria-hidden="true">
         <ChristmasTree />
         <Santa />
       </div>
-    </aside>
+    </PromoFloatingCard>
   );
 }

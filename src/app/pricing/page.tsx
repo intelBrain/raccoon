@@ -1,36 +1,21 @@
 import Link from "next/link";
-import { currentUser } from "@/lib/auth";
+import { PricingPlanAction, PricingStatus } from "@/components/pricing-account";
 import { getDirectConnectOffer } from "@/lib/direct-connect-fee";
 import { DEFAULT_DIRECT_CONNECT_FEE_MINOR } from "@/lib/direct-connect-fee-policy";
 import { defaultSubscriptionProgram, type SubscriptionProgram } from "@/lib/subscription-plans";
-import { completeSubscriptionReturn, getSubscriptionProgram, readSubscriptionAccess } from "@/lib/subscription-store";
+import { getSubscriptionProgram } from "@/lib/subscription-store";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 function usd(minor: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(minor / 100);
 }
 
-export default async function PricingPage({
-  searchParams,
-}: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
-  const query = await searchParams;
-  const reference = typeof query.reference === "string" ? query.reference : typeof query.trxref === "string" ? query.trxref : "";
-  const user = await currentUser();
-  if (user?.role === "seeker" && reference) {
-    await completeSubscriptionReturn(reference, user.id).catch(() => null);
-  }
-  let program: SubscriptionProgram = defaultSubscriptionProgram();
-  let directConnect = { enabled: true, baseFeeMinor: DEFAULT_DIRECT_CONNECT_FEE_MINOR };
-  try {
-    [program, directConnect] = await Promise.all([getSubscriptionProgram(), getDirectConnectOffer()]);
-  } catch (error) {
+export default async function PricingPage() {
+  const [program, directConnect] = await Promise.all([getSubscriptionProgram(), getDirectConnectOffer()]).catch((error: unknown) => {
     console.error("Could not read pricing settings:", error);
-  }
-  const access = user?.role === "seeker" ? await readSubscriptionAccess(user.id) : null;
-  const error = typeof query.error === "string" ? query.error.slice(0, 240) : "";
+    return [defaultSubscriptionProgram(), { enabled: true, baseFeeMinor: DEFAULT_DIRECT_CONNECT_FEE_MINOR }] as [SubscriptionProgram, { enabled: boolean; baseFeeMinor: number }];
+  });
   const directConnectLabel = !directConnect.enabled ? "Off" : program.enabled ? usd(directConnect.baseFeeMinor) : `${usd(directConnect.baseFeeMinor)} required`;
 
   return (
@@ -39,22 +24,14 @@ export default async function PricingPage({
         <p className="pricing-kicker">Pricing</p>
         <h1>Pricing</h1>
       </header>
-      {error ? <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</p> : null}
-      {access?.allow && access.programEnabled ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{access.planLabel} · {access.remaining.toLocaleString()} applications left</p> : null}
+      <PricingStatus />
       <div className="pricing-board">
         {program.enabled ? program.plans.filter((plan) => plan.enabled).map((plan) => (
           <article key={plan.id} className={`pricing-offer${plan.id === "annual" ? " is-featured" : ""}`}>
             <p>{plan.label}</p>
             <strong>{usd(plan.priceMinor)}</strong>
             <span>{plan.applicationLimit.toLocaleString()} applications · {plan.months} {plan.months === 1 ? "month" : "months"}</span>
-            {user?.role === "seeker" ? (
-              <form action="/api/subscriptions" method="post">
-                <input type="hidden" name="plan" value={plan.id} />
-                <button type="submit">Subscribe</button>
-              </form>
-            ) : (
-              <Link href={user ? "/seeker" : "/register?role=seeker"}>Start as talent</Link>
-            )}
+            <PricingPlanAction planId={plan.id} />
           </article>
         )) : (
           <article className="pricing-offer">

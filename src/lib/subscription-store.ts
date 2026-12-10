@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/db";
+import { cachedRead, dropRead } from "@/lib/read-cache";
 import { paystackIsConfigured } from "@/lib/project-loop";
 import { initializePaystack, paystackCheckoutUrl, verifyPaystackTransaction } from "@/lib/payments/paystack";
 import { randomToken } from "@/lib/crypto";
@@ -16,6 +17,10 @@ import {
 export const SUBSCRIPTION_KEY = "talent_subscription";
 
 export async function getSubscriptionProgram(): Promise<SubscriptionProgram> {
+  return cachedRead("subscription-program", 60_000, readStoredSubscriptionProgram);
+}
+
+async function readStoredSubscriptionProgram(): Promise<SubscriptionProgram> {
   const defaults = defaultSubscriptionProgram();
   const flag = await prisma.featureFlag.findUnique({ where: { key: SUBSCRIPTION_KEY } });
   if (!flag) return defaults;
@@ -50,6 +55,8 @@ export async function saveSubscriptionProgram(program: SubscriptionProgram, acto
       },
     });
     return program;
+  }).finally(() => {
+    dropRead("subscription-program");
   });
 }
 

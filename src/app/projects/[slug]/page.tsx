@@ -44,19 +44,47 @@ export default async function ProjectPage({
   searchParams: Promise<{ error?: string; applied?: string; posted?: string; cancelled?: string; invited?: string; inviteAccepted?: string; skill?: string; sort?: string; payment?: string; notice?: string; saved?: string }>;
 }) {
   const [{ slug }, query] = await Promise.all([params, searchParams]);
-  const project = await prisma.project.findUnique({
-    where: { slug },
-    include: {
-      employer: { include: { employer: true } },
-      applications: {
-        include: { seeker: { include: { portfolioItems: { orderBy: { completedAt: "desc" } }, seeker: { select: { headline: true, skills: true, resumePath: true, skillFitJson: true, projectsJson: true } } } } },
+  const [project, user] = await Promise.all([
+    prisma.project.findUnique({
+      where: { slug },
+      include: {
+        employer: { select: { name: true, employer: { select: { companyName: true } } } },
+        applications: {
+          select: {
+            id: true,
+            seekerId: true,
+            status: true,
+            createdAt: true,
+            quoteMinor: true,
+            seeker: {
+              select: {
+                name: true,
+                kycStatus: true,
+                portfolioItems: {
+                  orderBy: { completedAt: "desc" },
+                  select: {
+                    id: true,
+                    title: true,
+                    skills: true,
+                    deliverablesSummary: true,
+                    outcomeSummary: true,
+                    teamLabel: true,
+                    completedAt: true,
+                    verificationRevoked: true,
+                  },
+                },
+                seeker: { select: { headline: true, skills: true, resumePath: true, skillFitJson: true, projectsJson: true } },
+              },
+            },
+          },
+        },
+        escrow: { select: { status: true } },
+        portfolioItem: { select: { id: true, verificationRevoked: true } },
       },
-      escrow: true,
-      portfolioItem: { select: { id: true, verificationRevoked: true } },
-    },
-  });
+    }),
+    currentUser(),
+  ]);
   if (!project) notFound();
-  const user = await currentUser();
   const skills = parseJson<string[]>(project.skills, []);
   const company = project.employer.employer?.companyName ?? project.employer.name;
   const isEmployer = user?.id === project.employerId;
@@ -77,60 +105,61 @@ export default async function ProjectPage({
     escrowStatus: project.escrow ? asEscrowStatus(project.escrow.status) : null,
     paymentConfigured: paystackIsConfigured(process.env.PAYSTACK_SECRET_KEY),
   });
-  const [connectOffer, access] = await Promise.all([
+  const applicantIds = project.applications.map((item) => item.seekerId);
+  const [connectOffer, access, past, paidRows, feeConnection, savedBusiness] = await Promise.all([
     getDirectConnectOffer(),
     user?.role === "seeker" ? readSubscriptionAccess(user.id) : Promise.resolve(null),
+    user && isEmployer && status === "open"
+      ? prisma.project.findMany({
+          where: {
+            employerId: user.id,
+            status: "completed",
+            acceptedSeekerId: { not: null },
+            escrow: { status: "released" },
+            portfolioItem: { isNot: null },
+          },
+          select: { acceptedSeeker: { select: { id: true, name: true } } },
+        })
+      : Promise.resolve([]),
+    isEmployer
+      ? prisma.connection.findMany({
+          where: {
+            projectId: project.id,
+            seekerId: { in: applicantIds },
+            paidAt: { not: null },
+            status: { in: ["held", "active", "hired"] },
+          },
+          select: { seekerId: true },
+        })
+      : Promise.resolve([]),
+    user?.role === "seeker"
+      ? prisma.connection.findFirst({
+          where: {
+            seekerId: user.id,
+            projectId: project.id,
+            status: { in: ["awaiting_confirmation", "awaiting_release", "held", "active", "hired"] },
+          },
+          orderBy: { createdAt: "desc" },
+          select: { id: true, status: true },
+        })
+      : Promise.resolve(null),
+    user?.role === "seeker"
+      ? prisma.savedBusiness.findUnique({ where: { seekerId_employerId: { seekerId: user.id, employerId: project.employerId } }, select: { id: true } })
+      : Promise.resolve(null),
   ]);
   const connectQuote = user?.role === "seeker" && connectOffer.enabled
     ? projectDirectConnectQuote(connectOffer.baseFeeMinor, project.budgetMinor, project.currency)
     : null;
-  const past = user && isEmployer && status === "open"
-    ? await prisma.project.findMany({
-        where: {
-          employerId: user.id,
-          status: "completed",
-          acceptedSeekerId: { not: null },
-          escrow: { status: "released" },
-          portfolioItem: { isNot: null },
-        },
-        select: { acceptedSeeker: { select: { id: true, name: true } } },
-      })
-    : [];
-  const invitedOrApplied = new Set(project.applications.map((item) => item.seekerId));
+  const invitedOrApplied = new Set(applicantIds);
   const talent = new Map<string, string>();
   for (const row of past) {
     const person = row.acceptedSeeker;
     if (!person || invitedOrApplied.has(person.id) || person.id === user?.id) continue;
     talent.set(person.id, person.name);
   }
-  const paidRows = isEmployer
-    ? await prisma.connection.findMany({
-        where: {
-          projectId: project.id,
-          seekerId: { in: project.applications.map((item) => item.seekerId) },
-          paidAt: { not: null },
-          status: { in: ["held", "active", "hired"] },
-        },
-        select: { seekerId: true },
-      })
-    : [];
   const paidIds = new Set(paidRows.map((row) => row.seekerId));
-  const feeConnection = user?.role === "seeker"
-    ? await prisma.connection.findFirst({
-        where: {
-          seekerId: user.id,
-          projectId: project.id,
-          status: { in: ["awaiting_confirmation", "awaiting_release", "held", "active", "hired"] },
-        },
-        orderBy: { createdAt: "desc" },
-        select: { id: true, status: true },
-      })
-    : null;
   const viewerPaid = feeConnection?.status === "held" || feeConnection?.status === "active" || feeConnection?.status === "hired";
   const viewerAward = user?.role === "seeker" ? awardFromProfile(user.seeker, viewerPaid || !connectOffer.enabled, user.kycStatus, { requireCv: false }) : null;
-  const savedBusiness = user?.role === "seeker"
-    ? await prisma.savedBusiness.findUnique({ where: { seekerId_employerId: { seekerId: user.id, employerId: project.employerId } }, select: { id: true } })
-    : null;
   const rankedApplicants = [...project.applications].map((application) => {
     const theirSkills = parseJson<string[]>(application.seeker.seeker?.skills ?? "[]", []);
     const overlap = matchingSkillNames(skills, theirSkills);

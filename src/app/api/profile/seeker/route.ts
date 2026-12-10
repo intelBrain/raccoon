@@ -41,7 +41,10 @@ export async function POST(request: NextRequest) {
     .slice(0, 30);
   const headline = String(form.get("headline") || "");
   const bio = String(form.get("bio") || "");
-  const resumeText = user.seeker?.resumeText ?? "";
+  const storedResume = user.seeker
+    ? await prisma.seekerProfile.findUnique({ where: { userId: user.id }, select: { resumeText: true } })
+    : null;
+  const resumeText = storedResume?.resumeText ?? "";
   const salaryMin = parseProfileSalary(form.get("salaryMin"));
   if (salaryMin === undefined) return redirectToPath("/seeker?profileError=salary#seeker-profile");
   const submittedFit = [1, 2, 3].map((index) => String(form.get(`skillFit${index}`) || ""));

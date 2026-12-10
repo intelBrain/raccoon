@@ -1,9 +1,12 @@
 import { prisma } from "@/lib/db";
 import { readPathwaySettings, type PathwaySettings } from "@/lib/pathways";
+import { cachedRead, dropRead } from "@/lib/read-cache";
 
 export async function getPathwaySettings() {
-  const flag = await prisma.featureFlag.findUnique({ where: { key: "pathways" } });
-  return readPathwaySettings(flag);
+  return cachedRead("pathways", 60_000, async () => {
+    const flag = await prisma.featureFlag.findUnique({ where: { key: "pathways" } });
+    return readPathwaySettings(flag);
+  });
 }
 
 export async function savePathwaySettings(settings: PathwaySettings) {
@@ -18,4 +21,5 @@ export async function savePathwaySettings(settings: PathwaySettings) {
     create: { key: "pathways", enabled: true, payload },
     update: { enabled: true, payload },
   });
+  dropRead("pathways");
 }

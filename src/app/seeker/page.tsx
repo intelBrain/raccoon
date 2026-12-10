@@ -13,6 +13,7 @@ import { SkillGraph } from "@/components/skill-graph";
 import { APPLICATION_STAGES } from "@/lib/application-policy";
 import { SeekerRecruitmentTasks } from "@/components/seeker-recruitment-tasks";
 import { DocumentUploadForm } from "@/components/document-upload-form";
+import { ProfilePhotos } from "@/components/profile-photos";
 import { ExampleApplicationList, ExampleConnection, ExampleOutcomeCards, ExampleSavedBusiness } from "@/components/example-cards";
 import { SuggestedProjects } from "@/components/suggested-projects";
 import { VerifiedPortfolio } from "@/components/verified-portfolio";
@@ -73,6 +74,8 @@ export default async function SeekerHome({
     kyc?: string;
     kycError?: string;
     profileError?: string;
+    photo?: string;
+    photoError?: string;
     skills?: string;
     saved?: string;
     fee?: string;
@@ -85,15 +88,57 @@ export default async function SeekerHome({
   if (!user) redirect("/login");
   if (user.role === "admin" && !isPlatformAdmin(user)) redirect("/admin/departments");
   if (user.role !== "seeker" && !isPlatformAdmin(user)) redirect("/employer");
-  const rating = user.role === "seeker" ? await ratingForUser(user.id) : null;
   const contacts = getContactEmails();
-  const [applications, connections, notes, wallet, stripePayment] = await Promise.all([
+  const [rating, applications, connections, notes, wallet, stripePayment, verification, verifiedOwn, creditedCards, savedBusinesses, savedRoles, roleAlerts, coverLetters, successFees, reviewRows, projectApplications, teamSeats, pathways, firstJobRows] = await Promise.all([
+    user.role === "seeker" ? ratingForUser(user.id) : Promise.resolve(null),
     prisma.application.findMany({
       where: { seekerId: user.id },
-      include: { job: { include: { employer: { include: { employer: true } } } }, recruitmentTasks: { orderBy: { createdAt: "desc" } } },
       orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        stage: true,
+        answersJson: true,
+        createdAt: true,
+        job: {
+          select: {
+            title: true,
+            slug: true,
+            employer: { select: { name: true, employer: { select: { companyName: true } } } },
+          },
+        },
+        recruitmentTasks: {
+          orderBy: { createdAt: "desc" },
+          select: {
+            id: true,
+            kind: true,
+            title: true,
+            instructions: true,
+            filename: true,
+            responseText: true,
+            responseFilename: true,
+            status: true,
+            score: true,
+            feedback: true,
+            dueAt: true,
+            signedAt: true,
+            signedName: true,
+          },
+        },
+      },
     }),
-    prisma.connection.findMany({ where: { seekerId: user.id }, include: { job: true, employer: true, project: { select: { title: true, slug: true } } } }),
+    prisma.connection.findMany({
+      where: { seekerId: user.id },
+      select: {
+        id: true,
+        status: true,
+        paidAt: true,
+        feeMinor: true,
+        currency: true,
+        job: { select: { title: true } },
+        employer: { select: { email: true } },
+        project: { select: { title: true, slug: true } },
+      },
+    }),
     prisma.notification.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, take: 8 }),
     prisma.wallet.findUnique({ where: { userId: user.id } }),
     query.payment === "success" && query.session_id
@@ -106,18 +151,25 @@ export default async function SeekerHome({
           select: { status: true },
         })
       : Promise.resolve(null),
-  ]);
-  const verification = user.role === "seeker" ? await refreshSeekerVerification(user.id) : null;
-  const [verifiedOwn, creditedCards, savedBusinesses, savedRoles, roleAlerts, coverLetters, successFees, reviewRows, projectApplications, teamSeats, pathways] = await Promise.all([
-    prisma.portfolioItem.findMany({ where: { seekerId: user.id }, orderBy: { completedAt: "desc" } }),
+    user.role === "seeker" ? refreshSeekerVerification(user.id) : Promise.resolve(null),
+    prisma.portfolioItem.findMany({
+      where: { seekerId: user.id },
+      orderBy: { completedAt: "desc" },
+      select: { id: true, title: true, skills: true, deliverablesSummary: true, outcomeSummary: true, teamLabel: true, verificationRevoked: true, completedAt: true },
+    }),
     prisma.portfolioItem.findMany({
       where: { teamCredits: { some: { seekerId: user.id } }, NOT: { seekerId: user.id } },
       orderBy: { completedAt: "desc" },
+      select: { id: true, title: true, skills: true, deliverablesSummary: true, outcomeSummary: true, teamLabel: true, verificationRevoked: true, completedAt: true },
     }),
     prisma.savedBusiness.findMany({
       where: { seekerId: user.id },
-      include: { employer: { include: { employer: true } } },
       orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        employerId: true,
+        employer: { select: { name: true, email: true, employer: { select: { companyName: true } } } },
+      },
     }),
     prisma.savedJob.findMany({
       where: { userId: user.id, job: { deletedAt: null } },
@@ -142,8 +194,27 @@ export default async function SeekerHome({
     }),
     prisma.projectApplication.findMany({
       where: { seekerId: user.id },
-      include: { project: { include: { escrow: { select: { status: true, amountMinor: true, currency: true } }, employer: { include: { employer: true } } } } },
       orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        status: true,
+        createdAt: true,
+        project: {
+          select: {
+            id: true,
+            acceptedSeekerId: true,
+            status: true,
+            slug: true,
+            title: true,
+            budgetMinor: true,
+            currency: true,
+            seekerCompletedAt: true,
+            employerCompletedAt: true,
+            escrow: { select: { status: true, amountMinor: true, currency: true } },
+            employer: { select: { name: true, employer: { select: { companyName: true } } } },
+          },
+        },
+      },
     }),
     prisma.projectTeamMember.findMany({
       where: { userId: user.id, status: { in: ["active", "invited"] } },
@@ -151,6 +222,15 @@ export default async function SeekerHome({
       orderBy: { createdAt: "desc" },
     }),
     getPathwaySettings(),
+    prisma.job.findMany({
+      where: {
+        ...openJobWhere,
+        OR: [{ openToFirstProject: true }, { experienceLevel: { in: ["intern", "junior"] } }],
+      },
+      select: { id: true, slug: true, title: true, experienceLevel: true },
+      orderBy: { createdAt: "desc" },
+      take: 3,
+    }),
   ]);
   const verifiedProjects = [...verifiedOwn, ...creditedCards];
   const skills = parseJson<string[]>(user.seeker?.skills ?? "[]", []);
@@ -170,17 +250,7 @@ export default async function SeekerHome({
     projectsStarted: projectApplications.some((item) => item.project.acceptedSeekerId === user.id) || teamSeats.some((seat) => seat.status === "active") ? 1 : 0,
     verifiedCards: publicProjects.length,
   });
-  const firstJobs = pathways.firstJobs && publicProjects.length >= 1 && publicProjects.length <= 2
-    ? await prisma.job.findMany({
-        where: {
-          ...openJobWhere,
-          OR: [{ openToFirstProject: true }, { experienceLevel: { in: ["intern", "junior"] } }],
-        },
-        select: { id: true, slug: true, title: true, experienceLevel: true },
-        orderBy: { createdAt: "desc" },
-        take: 3,
-      })
-    : [];
+  const firstJobs = pathways.firstJobs && publicProjects.length >= 1 && publicProjects.length <= 2 ? firstJobRows : [];
   const skillGraph = verifiedSkillGraph(verifiedProjects.map((item) => ({ skills: parseJson<string[]>(item.skills, []), completed: true, released: true, revoked: item.verificationRevoked })));
   const reviewSignal = reviewAggregate(reviewRows.map((review) => ({ ...review, completed: true, released: true })));
   const recruitmentTasks = applications.flatMap((application) =>
@@ -720,6 +790,7 @@ export default async function SeekerHome({
           </label>
         </DocumentUploadForm>
       </Card>
+      {user.seeker ? <ProfilePhotos photoUrl={user.seeker.photoUrl} coverUrl={user.seeker.coverUrl} saved={query.photo === "saved"} error={query.photoError ?? null} /> : null}
       <Card id="seeker-profile" className="workspace-panel">
         <h2 className="text-lg font-semibold">Update profile</h2>
         {query.profileError === "salary" ? <p role="alert" className="mt-2 text-sm text-rose-700">Profile not saved. Enter a whole-number minimum salary, or leave it blank.</p> : null}

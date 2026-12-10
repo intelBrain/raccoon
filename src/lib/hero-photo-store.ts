@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { cachedRead, dropRead } from "@/lib/read-cache";
 import { MAX_HERO_UPLOADS, type HeroPhotoMime } from "@/lib/hero-photo-files";
 import { heroPlaylist, isBuiltinHeroKey, type HiddenHeroPhoto, type HeroSlide } from "@/lib/hero-photos";
 
@@ -27,7 +28,7 @@ function libraryFromRows(rows: { id: string; kind: string; builtinKey: string | 
   };
 }
 
-export async function readHeroLibrary(db: HeroDb = prisma): Promise<HeroLibrary> {
+async function loadHeroLibrary(db: HeroDb): Promise<HeroLibrary> {
   const rows = await db.heroPhoto.findMany({
     orderBy: { createdAt: "asc" },
     select: { id: true, kind: true, builtinKey: true },
@@ -35,8 +36,13 @@ export async function readHeroLibrary(db: HeroDb = prisma): Promise<HeroLibrary>
   return libraryFromRows(rows);
 }
 
+export async function readHeroLibrary(db: HeroDb = prisma): Promise<HeroLibrary> {
+  if (db !== prisma) return loadHeroLibrary(db);
+  return cachedRead("hero", 60_000, () => loadHeroLibrary(prisma));
+}
+
 export async function addHeroPhoto(buffer: Buffer, mimeType: HeroPhotoMime, actorId: string) {
-  return prisma.$transaction(async (tx) => {
+  const library = await prisma.$transaction(async (tx) => {
     const count = await tx.heroPhoto.count({ where: { kind: "upload" } });
     if (count >= MAX_HERO_UPLOADS) {
       throw new Error("The homepage already has 20 added photos. Remove one before adding another.");
@@ -55,10 +61,12 @@ export async function addHeroPhoto(buffer: Buffer, mimeType: HeroPhotoMime, acto
     });
     return readHeroLibrary(tx);
   });
+  dropRead("hero");
+  return library;
 }
 
 export async function removeHeroSlide(id: string, actorId: string) {
-  return prisma.$transaction(async (tx) => {
+  const library = await prisma.$transaction(async (tx) => {
     const library = await readHeroLibrary(tx);
     if (!library.slides.some((slide) => slide.id === id)) throw new Error("That photo is not in the set.");
     if (library.slides.length <= 1) throw new Error("Keep at least one photo playing on the homepage.");
@@ -94,10 +102,12 @@ export async function removeHeroSlide(id: string, actorId: string) {
     });
     return readHeroLibrary(tx);
   });
+  dropRead("hero");
+  return library;
 }
 
 export async function restoreHeroBuiltin(id: string, actorId: string) {
-  return prisma.$transaction(async (tx) => {
+  const library = await prisma.$transaction(async (tx) => {
     const row = await tx.heroPhoto.findFirst({ where: { id, kind: "hide" }, select: { id: true, builtinKey: true } });
     if (!row?.builtinKey || !isBuiltinHeroKey(row.builtinKey)) throw new Error("That photo is already in the set.");
     await tx.heroPhoto.delete({ where: { id: row.id } });
@@ -112,4 +122,6 @@ export async function restoreHeroBuiltin(id: string, actorId: string) {
     });
     return readHeroLibrary(tx);
   });
+  dropRead("hero");
+  return library;
 }

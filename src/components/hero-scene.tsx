@@ -11,6 +11,22 @@ export const HERO_PHOTOS = Array.from({ length: 20 }, (_, index) => `/hero/hero-
 const SLIDE_MS = 6000;
 const FADE_MS = 680;
 
+function heroPicture(src: string, rich: boolean) {
+  const small = /^\/hero\/hero-\d+\.jpg$/.test(src)
+    ? src.replace("/hero/", "/hero/sm/").replace(/\.jpg$/, ".webp")
+    : "";
+  if (!small) return { src };
+  if (!rich) return { src: small };
+  return { src: small, srcSet: `${small} 720w, ${src} 1280w`, sizes: "100vw" };
+}
+
+function fastLink() {
+  const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  const type = connection?.effectiveType;
+  if (connection?.saveData || type === "slow-2g" || type === "2g" || type === "3g") return false;
+  return window.innerWidth >= 960;
+}
+
 function preload(src: string) {
   const image = new Image();
   image.decoding = "async";
@@ -32,16 +48,32 @@ export function HeroScene({
   const [index, setIndex] = useState(0);
   const [previous, setPrevious] = useState<number | null>(null);
   const [reduce, setReduce] = useState(false);
-  const still = motion !== "playing" || reduce || frames.length < 2;
+  const [phone, setPhone] = useState(false);
+  const [rich, setRich] = useState(false);
+  const still = motion !== "playing" || reduce || phone || frames.length < 2;
   const active = still ? 0 : index % frames.length;
   const sliding = !still && previous !== null && previous !== active && frames[previous] !== undefined;
 
   useEffect(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const apply = () => setReduce(media.matches);
+    const narrow = window.matchMedia("(max-width: 767px)");
+    const apply = () => {
+      setReduce(media.matches);
+      setPhone(narrow.matches);
+    };
     apply();
     media.addEventListener("change", apply);
-    return () => media.removeEventListener("change", apply);
+    narrow.addEventListener("change", apply);
+    const upgrade = () => {
+      if (fastLink()) setRich(true);
+    };
+    if (document.readyState === "complete") upgrade();
+    else window.addEventListener("load", upgrade, { once: true });
+    return () => {
+      media.removeEventListener("change", apply);
+      narrow.removeEventListener("change", apply);
+      window.removeEventListener("load", upgrade);
+    };
   }, []);
 
   useEffect(() => {
@@ -54,7 +86,7 @@ export function HeroScene({
     if (still) return;
     const warm = window.setTimeout(() => {
       const upcoming = framesRef.current[1];
-      if (upcoming) preload(upcoming);
+      if (upcoming) preload(heroPicture(upcoming, false).src);
     }, 450);
     const timer = window.setInterval(() => {
       if (document.hidden) return;
@@ -66,7 +98,7 @@ export function HeroScene({
       setPrevious(current);
       setIndex(next);
       const upcoming = list[(next + 1) % list.length];
-      if (upcoming) preload(upcoming);
+      if (upcoming) preload(heroPicture(upcoming, false).src);
     }, SLIDE_MS);
     return () => {
       window.clearTimeout(warm);
@@ -81,30 +113,32 @@ export function HeroScene({
   }, [previous]);
 
   const currentSrc = frames[active] ?? frames[0];
+  const picture = heroPicture(currentSrc, rich);
+  const leavingSrc = sliding && previous !== null ? frames[previous] : null;
 
   return (
     <div className={still ? "hero-scene hero-scene-still" : "hero-scene"} aria-hidden="true">
       <div className="hero-stage">
-        {sliding && previous !== null ? (
+        {leavingSrc ? (
           <img
-            key={`leave-${frames[previous]}`}
+            key={`leave-${leavingSrc}`}
             className="hero-photo is-leaving"
-            src={frames[previous]}
             alt=""
-            width={1600}
-            height={900}
+            width={1280}
+            height={720}
             decoding="async"
+            {...heroPicture(leavingSrc, rich)}
           />
         ) : null}
         <img
           key={currentSrc}
           className={sliding ? "hero-photo is-current" : "hero-photo"}
-          src={currentSrc}
           alt=""
-          width={1600}
-          height={900}
+          width={1280}
+          height={720}
           decoding="async"
           fetchPriority={active === 0 ? "high" : "auto"}
+          {...picture}
         />
       </div>
       <span className="hero-veil" />

@@ -119,11 +119,11 @@ export default async function PlatformOverviewPage({
       <header className="admin-page-head">
         <h1>Control</h1>
         <p>Accounts, listings, payments, disputes, and the site.</p>
-        <p className="report-export-row">
+        <div className="report-export-row">
           <Link className="admin-action-button" href="/admin/listings">View all jobs and projects</Link>
           <a className="admin-action-button" href="/api/reports/operations?format=pdf" download>Export PDF</a>
           <ExcelExport scope="operations" appearance="admin" />
-        </p>
+        </div>
       </header>
       <AdminFlash notice={notice} error={error} />
       <section className="x-surface admin-metrics" aria-label="Counts">

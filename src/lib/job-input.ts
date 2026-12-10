@@ -5,6 +5,42 @@ export const JOB_TYPES = ["full-time", "part-time", "contract", "internship", "t
 export const WORK_ARRANGEMENTS = ["remote", "hybrid", "onsite"] as const;
 export const EXPERIENCE_LEVELS = ["intern", "junior", "mid", "senior", "executive"] as const;
 
+const WORK_STYLE_LABELS: Record<(typeof WORK_ARRANGEMENTS)[number], string> = {
+  remote: "Remote",
+  hybrid: "Hybrid",
+  onsite: "On-site",
+};
+const ROLE_TYPE_LABELS: Record<(typeof JOB_TYPES)[number], string> = {
+  "full-time": "Full-time",
+  "part-time": "Part-time",
+  contract: "Contract",
+  internship: "Internship",
+  temporary: "Temporary",
+};
+const EXPERIENCE_LABELS: Record<(typeof EXPERIENCE_LEVELS)[number], string> = {
+  intern: "Intern",
+  junior: "Junior",
+  mid: "Mid-level",
+  senior: "Senior",
+  executive: "Executive",
+};
+
+function listedLabel(labels: Record<string, string>, value: string) {
+  return labels[value] ?? value.replace(/(^|[\s-])(\p{L})/gu, (_, boundary: string, letter: string) => `${boundary}${letter.toUpperCase()}`);
+}
+
+export function workStyleLabel(value: string) {
+  return listedLabel(WORK_STYLE_LABELS, value);
+}
+
+export function roleTypeLabel(value: string) {
+  return listedLabel(ROLE_TYPE_LABELS, value);
+}
+
+export function experienceLabel(value: string) {
+  return listedLabel(EXPERIENCE_LABELS, value);
+}
+
 export type ParsedJobInput = {
   title: string;
   descriptionMd: string;

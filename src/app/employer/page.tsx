@@ -15,9 +15,10 @@ import { EscrowBoard } from "@/components/escrow-board";
 import { EscrowMoneyAccounts } from "@/components/escrow-rail-fields";
 import { readEscrowMoney } from "@/lib/escrow-rails";
 import { ResponseWindowField } from "@/components/response-window-field";
-import { EXPERIENCE_LEVELS, JOB_CURRENCIES, JOB_TYPES, WORK_ARRANGEMENTS } from "@/lib/job-input";
+import { EXPERIENCE_LEVELS, experienceLabel, JOB_CURRENCIES, JOB_TYPES, roleTypeLabel, WORK_ARRANGEMENTS, workStyleLabel } from "@/lib/job-input";
 import { RecruitmentTaskManager } from "@/components/recruitment-task-manager";
 import { KycDocumentPanel } from "@/components/kyc-document-panel";
+import { ProfilePhotos } from "@/components/profile-photos";
 import { BusinessEmailPanel } from "@/components/business-email-panel";
 import { ExampleApplicantList, ExampleJobCards, ExampleProjectCards } from "@/components/example-cards";
 import { VerifiedPortfolio } from "@/components/verified-portfolio";
@@ -35,19 +36,41 @@ export const dynamic = "force-dynamic";
 export default async function EmployerHome({
   searchParams,
 }: {
-  searchParams: Promise<{ jobError?: string; job?: string; jobsImported?: string; recruitmentError?: string; task?: string; kyc?: string; kycError?: string; skill?: string; sort?: string; awardError?: string; money?: string }>;
+  searchParams: Promise<{ jobError?: string; job?: string; jobsImported?: string; recruitmentError?: string; task?: string; kyc?: string; kycError?: string; skill?: string; sort?: string; awardError?: string; money?: string; photo?: string; photoError?: string }>;
 }) {
   const query = await searchParams;
   const user = await currentUser();
   if (!user) redirect("/login");
   if (user.role === "admin" && !isPlatformAdmin(user)) redirect("/admin/departments");
   if (user.role !== "employer" && !isPlatformAdmin(user)) redirect("/seeker");
-  const rating = user.role === "employer" ? await ratingForUser(user.id) : null;
   const contacts = getContactEmails();
-  const [jobs, kycDocuments, mailbox, employerProjects, portfolioItems] = await Promise.all([prisma.job.findMany({
+  const [rating, jobs, kycDocuments, mailbox, employerProjects, portfolioItems] = await Promise.all([
+    user.role === "employer" ? ratingForUser(user.id) : Promise.resolve(null),
+    prisma.job.findMany({
     where: { employerId: user.id, deletedAt: null },
-    include: { applications: { include: { seeker: { include: { seeker: true } }, recruitmentTasks: { orderBy: { createdAt: "desc" } } } } },
     orderBy: { createdAt: "desc" },
+    include: {
+      applications: {
+        select: {
+          id: true,
+          seekerId: true,
+          jobId: true,
+          stage: true,
+          createdAt: true,
+          updatedAt: true,
+          coverLetter: true,
+          answersJson: true,
+          seeker: {
+            select: {
+              name: true,
+              kycStatus: true,
+              seeker: { select: { skills: true, resumeSummary: true, resumePath: true, skillFitJson: true, projectsJson: true } },
+            },
+          },
+          recruitmentTasks: { orderBy: { createdAt: "desc" } },
+        },
+      },
+    },
   }), user.role === "employer" ? prisma.kycDocument.findMany({
     where: ownedKycDocuments(user),
     select: { id: true, kind: true, filename: true, storagePath: true, status: true, createdAt: true },
@@ -62,6 +85,16 @@ export default async function EmployerHome({
   }), prisma.portfolioItem.findMany({
     where: { verificationRevoked: false, seeker: { applications: { some: { job: { employerId: user.id } } } } },
     orderBy: { completedAt: "desc" },
+    select: {
+      id: true,
+      seekerId: true,
+      title: true,
+      skills: true,
+      outcomeSummary: true,
+      deliverablesSummary: true,
+      completedAt: true,
+      verificationRevoked: true,
+    },
   })]);
   const applicantIds = jobs.flatMap((job) => job.applications.map((item) => item.seekerId));
   const paidConnections = applicantIds.length
@@ -169,6 +202,7 @@ export default async function EmployerHome({
       {user.role === "employer" ? (
         <section className="dashboard-group" aria-labelledby="employer-company-title">
           <h2 id="employer-company-title" className="dashboard-group-title">Company</h2>
+          {user.employer ? <ProfilePhotos photoUrl={user.employer.photoUrl} coverUrl={user.employer.coverUrl} saved={query.photo === "saved"} error={query.photoError ?? null} /> : null}
           <KycDocumentPanel role="employer" documents={kycDocuments} error={query.kycError} uploaded={query.kyc === "uploaded"} />
           <Card className="workspace-panel">
             <h2 className="text-lg font-semibold">Email</h2>
@@ -315,13 +349,13 @@ export default async function EmployerHome({
               <label className="block text-sm">
                 <span className="text-slate-500">Role type</span>
                 <select name="jobType" defaultValue="full-time" className="theme-input mt-1 w-full rounded-xl border px-3 py-2">
-                  {JOB_TYPES.map((type) => <option key={type} value={type}>{type.replaceAll("-", " ")}</option>)}
+                  {JOB_TYPES.map((type) => <option key={type} value={type}>{roleTypeLabel(type)}</option>)}
                 </select>
               </label>
               <label className="block text-sm">
                 <span className="text-slate-500">Work arrangement</span>
                 <select name="remote" defaultValue="remote" className="theme-input mt-1 w-full rounded-xl border px-3 py-2">
-                  {WORK_ARRANGEMENTS.map((arrangement) => <option key={arrangement} value={arrangement}>{arrangement}</option>)}
+                  {WORK_ARRANGEMENTS.map((arrangement) => <option key={arrangement} value={arrangement}>{workStyleLabel(arrangement)}</option>)}
                 </select>
               </label>
               <label className="flex items-start gap-2 text-sm md:col-span-2">
@@ -331,7 +365,7 @@ export default async function EmployerHome({
               <label className="block text-sm">
                 <span className="text-slate-500">Experience level</span>
                 <select name="experienceLevel" defaultValue="mid" className="theme-input mt-1 w-full rounded-xl border px-3 py-2">
-                  {EXPERIENCE_LEVELS.map((level) => <option key={level} value={level}>{level}</option>)}
+                  {EXPERIENCE_LEVELS.map((level) => <option key={level} value={level}>{experienceLabel(level)}</option>)}
                 </select>
               </label>
             </fieldset>

@@ -1,11 +1,14 @@
 import { prisma } from "@/lib/db";
 import { readFeedbackPosts, type FeedbackPost } from "@/lib/homepage-feedback";
+import { cachedRead, dropRead } from "@/lib/read-cache";
 
 const KEY = "homepage_feedback";
 
 export async function getHomepageFeedback() {
-  const flag = await prisma.featureFlag.findUnique({ where: { key: KEY } });
-  return readFeedbackPosts(flag?.payload);
+  return cachedRead("homepage-feedback", 60_000, async () => {
+    const flag = await prisma.featureFlag.findUnique({ where: { key: KEY } });
+    return readFeedbackPosts(flag?.payload);
+  });
 }
 
 export async function saveHomepageFeedback(posts: FeedbackPost[], actorId: string) {
@@ -25,6 +28,7 @@ export async function saveHomepageFeedback(posts: FeedbackPost[], actorId: strin
         metadata: JSON.stringify({ count: posts.length }),
       },
     });
+    dropRead("homepage-feedback");
     return readFeedbackPosts(flag.payload);
   });
 }

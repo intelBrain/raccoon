@@ -98,7 +98,7 @@ export function HeroHeading({
   const heading = variant === "heading";
   const className = [
     "hero-heading",
-    heading ? "mt-5 w-full font-semibold leading-[1.12] tracking-[-0.045em]" : "hero-promise-line",
+    heading ? "hero-heading-markup mt-5 w-full font-semibold leading-[1.12] tracking-[-0.045em]" : "hero-promise-line",
     heading ? headingSizeClass(size) : "",
     heading ? headingAlignClass(alignment) : "",
     style === "italic" ? "hero-heading-italic" : "",

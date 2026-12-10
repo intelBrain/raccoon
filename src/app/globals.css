@@ -128,6 +128,7 @@ input, textarea, select, button {
 }
 
 .brand-logo {
+  position: relative;
   display: grid;
   grid-template-columns: 19.42% 79.29% 1.29%;
   width: min(10rem, 44vw);
@@ -152,11 +153,13 @@ input, textarea, select, button {
 }
 
 .brand-slogan {
+  position: absolute;
   grid-column: 2;
-  grid-row: 2;
+  grid-row: 1;
+  top: calc(100% * 43 / 51);
   justify-self: center;
   z-index: 1;
-  margin: -0.82em 0 0;
+  margin: 0;
   padding: 0;
   color: #1c1c1c;
   font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
@@ -7836,6 +7839,7 @@ body:has(.home-page) > div.mx-auto {
 }
 
 .footer-brand {
+  position: relative;
   display: grid;
   grid-template-columns: 19.42% 79.29% 1.29%;
   width: 8.25rem;
@@ -7853,11 +7857,13 @@ body:has(.home-page) > div.mx-auto {
 }
 
 .footer-brand-slogan {
+  position: absolute;
   grid-column: 2;
-  grid-row: 2;
+  grid-row: 1;
+  top: calc(100% * 43 / 51);
   justify-self: center;
   z-index: 1;
-  margin: -0.72em 0 0;
+  margin: 0;
   color: #1c1c1c;
   font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   font-size: clamp(8px, 6.1cqw, 11px);
